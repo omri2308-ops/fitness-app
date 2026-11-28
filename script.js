@@ -617,8 +617,8 @@ function drawExerciseChart(canvas, logs) {
       labels: logs.map(l => shortDate(l.date)),
       datasets: [{
         data: logs.map(l => score(l)),
-        borderColor: "#4ade80",
-        backgroundColor: "rgba(74, 222, 128, 0.15)",
+        borderColor: "#f2dec3",
+        backgroundColor: "rgba(242, 222, 195, 0.15)",
         fill: true,
         tension: 0.3,
         pointRadius: 4
@@ -739,8 +739,8 @@ function renderBody() {
       labels: body.map(b => niceDate(b.date).slice(0, 5)),
       datasets: [{
         data: body.map(b => b.weight),
-        borderColor: "#4ade80",
-        backgroundColor: "rgba(74, 222, 128, 0.15)",
+        borderColor: "#f2dec3",
+        backgroundColor: "rgba(242, 222, 195, 0.15)",
         fill: true,
         tension: 0.3
       }]
@@ -1895,7 +1895,7 @@ function tickRest() {
     clearInterval(restInterval);
     restInterval = null;
     beep();
-        showRestBanner();
+    showRestBanner();
     document.getElementById("restTime").textContent = "💪 סט הבא!";
     setTimeout(() => {
       if (!restInterval) document.getElementById("restTimer").classList.remove("show");
@@ -1918,6 +1918,7 @@ function stopRest() {
   restInterval = null;
   document.getElementById("restTimer").classList.remove("show");
 }
+
 // הודעה מתפרצת בסוף המנוחה
 const REST_MESSAGES = [
   "המנוחה נגמרה – יאללה לסט הבא!",
