@@ -480,3 +480,47 @@ body {
   margin-top: 10px;
 }
 .tab .danger:hover { background: #3a2a2a; }
+/* הודעה בסוף המנוחה */
+.rest-banner {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.6);
+}
+.rest-banner.show { display: flex; }
+.rest-banner-box {
+  width: 100%;
+  max-width: 340px;
+  padding: 28px 20px;
+  text-align: center;
+  background: #1a1d24;
+  border: 2px solid #93d3b4;
+  border-radius: 20px;
+  animation: pop 0.35s ease-out;
+}
+.rest-banner-icon { font-size: 48px; margin-bottom: 8px; }
+.rest-banner-box h2 { color: #93d3b4; font-size: 22px; margin-bottom: 8px; }
+.rest-banner-box p { color: #f1f1f1; margin-bottom: 18px; }
+.rest-banner-box button {
+  width: 100%;
+  padding: 14px;
+  background: #93d3b4;
+  color: #0f1115;
+  border: none;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* אנימציית "קפיצה" */
+@keyframes pop {
+  0%   { transform: scale(0.6); opacity: 0; }
+  70%  { transform: scale(1.05); opacity: 1; }
+  100% { transform: scale(1); }
+}

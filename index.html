@@ -182,7 +182,15 @@
 
   <!-- כפתור טיימר קבוע -->
   <button id="quickTimer" class="quick-timer">⏱️ 1:30</button>
-
+  <!-- הודעה בסוף המנוחה -->
+  <div id="restBanner" class="rest-banner" onclick="closeRestBanner()">
+    <div class="rest-banner-box">
+      <div class="rest-banner-icon">💪</div>
+      <h2>הגיע הזמן לסט הבא!</h2>
+      <p id="restBannerText">המנוחה נגמרה – יאללה לסט הבא!</p>
+      <button>יאללה! 💥</button>
+    </div>
+  </div>
   <!-- תפריט תחתון -->
   <nav class="menu">
     <button data-tab="workout">🏋️ אימון</button>

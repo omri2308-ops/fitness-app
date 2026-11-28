@@ -1895,6 +1895,7 @@ function tickRest() {
     clearInterval(restInterval);
     restInterval = null;
     beep();
+        showRestBanner();
     document.getElementById("restTime").textContent = "💪 סט הבא!";
     setTimeout(() => {
       if (!restInterval) document.getElementById("restTimer").classList.remove("show");
@@ -1916,6 +1917,23 @@ function stopRest() {
   clearInterval(restInterval);
   restInterval = null;
   document.getElementById("restTimer").classList.remove("show");
+}
+// הודעה מתפרצת בסוף המנוחה
+const REST_MESSAGES = [
+  "המנוחה נגמרה – יאללה לסט הבא!",
+  "סט נוסף מחכה 💪",
+  "הגוף מוכן – ממשיכים!",
+  "עוד סט אחד קרוב יותר ליעד 🔥"
+];
+
+function showRestBanner() {
+  const text = REST_MESSAGES[Math.floor(Math.random() * REST_MESSAGES.length)];
+  document.getElementById("restBannerText").textContent = text;
+  document.getElementById("restBanner").classList.add("show");
+}
+
+function closeRestBanner() {
+  document.getElementById("restBanner").classList.remove("show");
 }
 
 // ===== 23. עריכת התוכנית מתוך האפליקציה =====
