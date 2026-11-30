@@ -442,8 +442,9 @@ function renderWorkout(letter) {
   const planned = (getProgram()[letter] || []).reduce((sum, n) => sum + setsOf(getExercises()[n] || {}), 0);
   const summary = document.createElement("div");
   summary.className = "result-box volume-box";
-  summary.innerHTML = `📊 היום: <b>${today.length} תרגילים · ${totalSets} סטים</b>` +
-    (totalSets !== planned ? ` <span class="target">(בתוכנית: ${planned})</span>` : "");
+  summary.innerHTML = (hasStats() ? sessionHtml(letter) : "") +
+    `<p>📊 היום: <b>${today.length} תרגילים · ${totalSets} סטים</b>` +
+    (totalSets !== planned ? ` <span class="target">(בתוכנית: ${planned})</span>` : "") + "</p>";
   list.appendChild(summary);
 
   today.forEach((item, i) => {
@@ -505,6 +506,7 @@ function renderWorkout(letter) {
       ${swapHtml}
       <p class="target">${targetText(ex)}</p>
       <p class="target">${recordText(name, ex)}</p>
+      ${hasStats() && stuckText(name) ? `<p class="stuck">${stuckText(name)}</p>` : ""}
       <p class="tip">${recommendation(ex, last, pos)}</p>
       ${stopwatch}
       <div class="sets">${repInputs}</div>
@@ -649,6 +651,7 @@ function saveExercise(letter, i) {
   const nowBest = ex.unit === "sec" ? Math.max(...reps) : weight;
 
   addLog(name, weight, reps, diffs, { note: note, superset: linkedNext || linkedPrev, noRest: linkedNext });
+  if (hasStats()) recordSession(letter);
 
   let text = linkedNext ? "✅ נשמר – ישר לתרגיל הבא 🔗" : "✅ נשמר!";
   if (before.length && nowBest > oldBest) text += " 🏆 שיא חדש!";
@@ -722,6 +725,7 @@ function shortDate(d) {
 }
 
 function renderHistory() {
+  renderDashboard();
   const data = loadData();
   const box = document.getElementById("historyContent");
   const names = Object.keys(data.logs);
@@ -945,6 +949,7 @@ function renderBody() {
   stats.innerHTML = `
     <p>משקל נוכחי: <b>${last.weight} ק״ג</b></p>
     <p>שינוי מההתחלה: ${change > 0 ? "+" : ""}${change.toFixed(1)} ק״ג</p>
+    ${weeklyWeightHtml(body)}
     ${rate}
   `;
 
@@ -959,7 +964,14 @@ function renderBody() {
         backgroundColor: "rgba(242, 222, 195, 0.15)",
         fill: true,
         tension: 0.3
-      }]
+      }].concat(hasStats() ? [{
+        data: movingAverage(body),          // קו ממוצע 7 ימים
+        borderColor: "#9ca3af",
+        borderDash: [6, 4],
+        pointRadius: 0,
+        fill: false,
+        tension: 0.3
+      }] : [])
     },
     options: {
       plugins: { legend: { display: false } },
@@ -1217,6 +1229,13 @@ function setupWorkoutTab() {
   renderRestPicker();
   closeEditor();
   if (!hasProgram) renderFreeWorkout();
+
+  // עומרי: האימון הבא בתור נפתח לבד
+  if (hasProgram && hasStats()) {
+    currentWorkout = nextWorkoutLetter();
+    renderPicker();
+    renderWorkout(currentWorkout);
+  }
 }
 
 function switchUser(id) {
@@ -1418,6 +1437,7 @@ function renderDiary() {
       ${bar("שומן", total.f, target.f, "ג׳")}
     </div>`;
   }
+  bars.innerHTML += weeklyCaloriesHtml(date, target);
 
   // הארוחות
   let html = "";
@@ -2394,8 +2414,345 @@ function ensurePlank() {
   localStorage.setItem(key, JSON.stringify(data));
 }
 
+// ===== 25. סטטיסטיקות ומעקב (רק לעומרי) =====
+// האימון הבא, זמן אימון, לוח שנה ורצף, נפח שבועי, זיהוי תקיעות,
+// ממוצע משקל שבועי וסיכום קלוריות שבועי
+const STATS_USERS = ["omri"];
+
+function hasStats() {
+  return STATS_USERS.includes(USER);
+}
+
+// "1.12.2026" -> תאריך
+function parseHe(d) {
+  const p = d.split(".").map(Number);
+  return new Date(p[2], p[1] - 1, p[0]);
+}
+
+// תאריך -> "1.12.2026"
+function toHe(date) {
+  return date.getDate() + "." + (date.getMonth() + 1) + "." + date.getFullYear();
+}
+
+// תחילת השבוע (יום ראשון)
+function weekStart(date) {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - d.getDay());
+  return d;
+}
+
+// כל הימים שבהם התאמנת
+function workoutDays(data) {
+  const days = new Set();
+  Object.values(data.logs).forEach(logs => logs.forEach(l => days.add(l.date)));
+  return days;
+}
+
+// ----- 👉 האימון הבא -----
+function nextWorkoutLetter() {
+  const data = loadData();
+  const keys = Object.keys(getProgram()).filter(k => k !== "בטן");
+  if (!keys.length) return null;
+  const lw = data.lastWorkout;
+  if (!lw || !keys.includes(lw.letter)) return keys[0];
+  if (lw.date === todayHe()) return lw.letter;            // באמצע האימון של היום
+  return keys[(keys.indexOf(lw.letter) + 1) % keys.length];
+}
+
+// ----- ⏱️ זמן אימון -----
+let sessionInterval = null;
+
+function getSession() {
+  return (loadData().sessions || {})[todayHe()] || null;
+}
+
+function startSession(letter) {
+  const data = loadData();
+  if (!data.sessions) data.sessions = {};
+  data.sessions[todayHe()] = { letter: letter, start: Date.now(), end: null };
+  saveData(data);
+  renderWorkout(letter);
+}
+
+function finishSession(letter) {
+  const data = loadData();
+  const s = data.sessions && data.sessions[todayHe()];
+  if (!s) return;
+  s.end = Date.now();
+  s.done = true;
+  saveData(data);
+  renderWorkout(letter);
+}
+
+// בכל שמירה: האימון האחרון + זמן הסיום מתעדכנים
+function recordSession(letter) {
+  const data = loadData();
+  data.lastWorkout = { letter: letter, date: todayHe() };
+  if (!data.sessions) data.sessions = {};
+  const s = data.sessions[todayHe()];
+  if (!s) data.sessions[todayHe()] = { letter: letter, start: Date.now(), end: Date.now() };
+  else if (!s.done) s.end = Date.now();
+  saveData(data);
+}
+
+function minutesText(ms) {
+  return Math.max(1, Math.round(ms / 60000)) + " דק׳";
+}
+
+// השורה שמופיעה בראש האימון
+function sessionHtml(letter) {
+  clearInterval(sessionInterval);
+  const next = nextWorkoutLetter();
+  const lw = loadData().lastWorkout;
+  let html = "";
+  if (next && lw && lw.date !== todayHe()) {
+    html += `<p>👉 האימון הבא בתור: <b>${next}</b> <span class="target">(אחרון: ${lw.letter} ב-${lw.date})</span></p>`;
+  }
+
+  const s = getSession();
+  if (!s) {
+    html += `<button class="swap-btn" onclick="startSession('${letter}')">▶️ התחלתי אימון</button>`;
+  } else if (s.done) {
+    html += `<p>✅ האימון הסתיים: <b>${minutesText(s.end - s.start)}</b></p>`;
+  } else {
+    html += `<p>⏱️ באימון: <b id="sessionTime">${minutesText(Date.now() - s.start)}</b>
+      <button class="swap-btn" onclick="finishSession('${letter}')">⏹️ סיימתי</button></p>`;
+    sessionInterval = setInterval(() => {
+      const el = document.getElementById("sessionTime");
+      if (el) el.textContent = minutesText(Date.now() - s.start);
+    }, 30000);
+  }
+  return html;
+}
+
+// ----- ⚠️ זיהוי תקיעות -----
+function stuckText(name) {
+  const logs = getLogs(name);
+  if (logs.length < 3) return "";
+  const last3 = logs.slice(-3);
+  const noProgress = score(last3[2]) <= score(last3[0]);
+  const allHard = last3.every(l => (l.difficulty || 0) >= 9);
+  if (noProgress && allHard) {
+    return "⚠️ תקוע: 3 אימונים בלי התקדמות ועם קושי גבוה. הצעה: להוריד כ-10% במשקל ולבנות מחדש, או שבוע קל";
+  }
+  if (noProgress) {
+    return "⚠️ אין התקדמות ב-3 האימונים האחרונים. הצעה: להוריד כ-10% במשקל ולטפס שוב, או לשנות סדר תרגילים";
+  }
+  return "";
+}
+
+// ----- 📅 לוח שנה, רצף ונפח שבועי (בלשונית ההיסטוריה) -----
+let calOffset = 0;   // 0 = החודש הנוכחי, -1 = חודש קודם
+
+function moveCalendar(dir) {
+  calOffset += dir;
+  renderDashboard();
+}
+
+// כמה שבועות ברצף עם 3 אימונים ומעלה
+function streakWeeks(days) {
+  const count = {};
+  days.forEach(d => {
+    const k = weekStart(parseHe(d)).getTime();
+    count[k] = (count[k] || 0) + 1;
+  });
+  let streak = 0;
+  let week = weekStart(new Date());
+  if ((count[week.getTime()] || 0) < 3) week.setDate(week.getDate() - 7);   // השבוע עוד לא נגמר
+  while ((count[week.getTime()] || 0) >= 3) {
+    streak++;
+    week.setDate(week.getDate() - 7);
+  }
+  return streak;
+}
+
+// סטים לכל קבוצת שרירים בשבוע מסוים
+function weeklyVolume(data, start) {
+  const end = new Date(start);
+  end.setDate(end.getDate() + 7);
+  const exList = getExercises();
+  const vol = {};
+  Object.keys(data.logs).forEach(name => {
+    const group = (exList[name] || {}).group || "אחר";
+    data.logs[name].forEach(l => {
+      const d = parseHe(l.date);
+      if (d >= start && d < end) vol[group] = (vol[group] || 0) + l.reps.filter(r => r > 0).length;
+    });
+  });
+  return vol;
+}
+
+function renderDashboard() {
+  const box = document.getElementById("weekDashboard");
+  if (!hasStats()) {
+    box.innerHTML = "";
+    return;
+  }
+  const data = loadData();
+  const days = workoutDays(data);
+  const thisWeek = weekStart(new Date());
+  const lastWeek = new Date(thisWeek);
+  lastWeek.setDate(lastWeek.getDate() - 7);
+
+  // השבוע: אימונים וזמן
+  const weekDays = [...days].filter(d => parseHe(d) >= thisWeek);
+  const sessions = data.sessions || {};
+  const weekMinutes = weekDays.reduce((sum, d) => {
+    const s = sessions[d];
+    return sum + (s && s.end ? (s.end - s.start) / 60000 : 0);
+  }, 0);
+
+  // לוח שנה
+  const ref = new Date();
+  ref.setDate(1);
+  ref.setMonth(ref.getMonth() + calOffset);
+  const monthName = ref.toLocaleDateString("he-IL", { month: "long", year: "numeric" });
+  let cells = "";
+  ["א", "ב", "ג", "ד", "ה", "ו", "ש"].forEach(d => cells += `<div class="cal-head">${d}</div>`);
+  for (let i = 0; i < ref.getDay(); i++) cells += "<div></div>";
+  const daysInMonth = new Date(ref.getFullYear(), ref.getMonth() + 1, 0).getDate();
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = new Date(ref.getFullYear(), ref.getMonth(), d);
+    const key = toHe(date);
+    const cls = (days.has(key) ? " done" : "") + (key === todayHe() ? " today" : "");
+    const s = sessions[key];
+    cells += `<div class="cal-day${cls}" title="${s ? s.letter : ""}">${d}</div>`;
+  }
+
+  // נפח שבועי
+  const volNow = weeklyVolume(data, thisWeek);
+  const volPrev = weeklyVolume(data, lastWeek);
+  const groups = [...new Set(Object.keys(volNow).concat(Object.keys(volPrev)))];
+  const volRows = groups.map(g => `<tr><td>${g}</td><td><b>${volNow[g] || 0}</b></td><td>${volPrev[g] || 0}</td></tr>`).join("");
+
+  // תקיעות
+  const stuck = Object.keys(data.logs)
+    .map(n => ({ n: n, t: stuckText(n) }))
+    .filter(x => x.t)
+    .map(x => `<li><b>${x.n}</b><br>${x.t}</li>`).join("");
+
+  box.innerHTML = `
+    <div class="result-box">
+      <p>📅 השבוע: <b>${weekDays.length}/3 אימונים</b>${weekMinutes ? " · " + Math.round(weekMinutes) + " דק׳" : ""}</p>
+      <p>🔥 רצף: <b>${streakWeeks(days)} שבועות</b> עם 3 אימונים ומעלה</p>
+      <div class="cal-nav">
+        <button class="swap-btn" onclick="moveCalendar(-1)">▶</button>
+        <b>${monthName}</b>
+        <button class="swap-btn" onclick="moveCalendar(1)">◀</button>
+      </div>
+      <div class="calendar">${cells}</div>
+    </div>
+    <div class="result-box">
+      <h3 class="sub">💪 סטים לכל שריר</h3>
+      <table>
+        <tr><th>שריר</th><th>השבוע</th><th>שבוע שעבר</th></tr>
+        ${volRows || "<tr><td colspan='3' class='target'>עוד אין אימונים</td></tr>"}
+      </table>
+    </div>
+    ${stuck ? `<div class="result-box"><h3 class="sub">⚠️ תרגילים תקועים</h3><ul class="notes-list">${stuck}</ul></div>` : ""}
+  `;
+}
+
+// ----- ⚖️ ממוצע משקל שבועי -----
+function avgWeight(body, fromIso, toIso) {
+  const list = body.filter(b => b.date >= fromIso && b.date <= toIso);
+  if (!list.length) return null;
+  return list.reduce((s, b) => s + b.weight, 0) / list.length;
+}
+
+function weeklyWeightHtml(body) {
+  if (!hasStats() || body.length < 2) return "";
+  const today = todayISO();
+  const now = avgWeight(body, shiftDate(today, -6), today);
+  const prev = avgWeight(body, shiftDate(today, -13), shiftDate(today, -7));
+  if (now === null) return "";
+  let text = `<p>📊 ממוצע 7 ימים: <b>${now.toFixed(1)} ק״ג</b>`;
+  if (prev !== null) {
+    const diff = now - prev;
+    text += ` (שבוע שעבר: ${prev.toFixed(1)}, <b class="${diff > 0 ? "up" : diff < 0 ? "down" : ""}">${diff > 0 ? "+" : ""}${diff.toFixed(2)}</b>)`;
+  }
+  return text + "</p>";
+}
+
+// קו ממוצע נע לגרף (ממוצע 7 הימים שלפני כל שקילה)
+function movingAverage(body) {
+  return body.map(b => {
+    const v = avgWeight(body, shiftDate(b.date, -6), b.date);
+    return Math.round(v * 10) / 10;
+  });
+}
+
+// ----- 🍽️ סיכום קלוריות שבועי -----
+function weeklyCaloriesHtml(dateIso, target) {
+  if (!hasStats() || !target) return "";
+  const data = loadData();
+  const start = weekStart(new Date(dateIso + "T12:00:00"));
+  const names = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
+  let cells = "";
+  let sumK = 0, sumP = 0, count = 0;
+
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start);
+    d.setDate(d.getDate() + i);
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    const iso = d.toISOString().slice(0, 10);
+    const day = data.diary && data.diary[iso];
+    let label = "-";
+    let cls = "";
+    if (day && day.cheat) {
+      label = "🍔";
+    } else if (day && day.items.length) {
+      const k = day.items.reduce((s, it) => s + it.kcal, 0);
+      sumK += k;
+      sumP += day.items.reduce((s, it) => s + it.p, 0);
+      count++;
+      label = Math.round(k);
+      cls = Math.abs(k - target.kcal) <= target.kcal * 0.1 ? " ok" : " off";
+    }
+    cells += `<div class="week-cell${cls}"><span>${names[i]}</span><b>${label}</b></div>`;
+  }
+
+  return `<div class="result-box">
+    <p>📊 השבוע: ${count ? `ממוצע <b>${Math.round(sumK / count)}</b> קל׳ ביום (יעד ${Math.round(target.kcal)}) · חלבון ${Math.round(sumP / count)} ג׳` : "עוד אין ימים רשומים"}</p>
+    <div class="week-row">${cells}</div>
+    <p class="target">בצבע = עד 10% מהיעד · 🍔 = יום צ׳יט (לא נספר)</p>
+  </div>`;
+}
+
+// ----- קבוצות שרירים לתרגילים של עומרי (בשביל הנפח השבועי) -----
+const OMRI_GROUPS = {
+  "מתח רחב": "גב", "מתח צר": "גב", "חתירה בעמידה": "גב", "פשיטות גב בכיסא רומי": "גב",
+  "לחיצת חזה בשיפוע נייטרלי": "חזה", "לחיצת חזה בשיפוע חיובי": "חזה", "לחיצת חזה בשיפוע שלילי": "חזה",
+  "פרפר בשיפוע נייטרלי": "חזה", "שכיבות סמיכה": "חזה",
+  "לאנצים (לכל רגל)": "רגליים", "תאומים במדרגה": "רגליים",
+  "לחיצת כתף": "כתפיים", "הרחקה לצדדים": "כתפיים", "כתף אחורית על ספסל": "כתפיים",
+  "כפיפת מרפקים": "יד קדמית", "פטישים": "יד קדמית",
+  "לחיצה צרפתית": "יד אחורית", "משקולת מאחורי הראש": "יד אחורית",
+  "פלנק סטטי": "בטן"
+};
+
+function ensureGroups() {
+  Object.keys(OMRI_GROUPS).forEach(n => {
+    if (DEFAULT_EXERCISES[n]) DEFAULT_EXERCISES[n].group = OMRI_GROUPS[n];
+  });
+  const key = "fitness_omri";
+  const data = JSON.parse(localStorage.getItem(key));
+  if (!data || !data.exercises) return;
+  Object.keys(data.exercises).forEach(n => {
+    if (!data.exercises[n].group && OMRI_GROUPS[n]) data.exercises[n].group = OMRI_GROUPS[n];
+  });
+  localStorage.setItem(key, JSON.stringify(data));
+}
+
+// ----- ✈️ עבודה בלי אינטרנט -----
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
 // ===== 15. הפעלה כשהאפליקציה נפתחת =====
 ensurePlank();
+ensureGroups();
 cleanDuplicates();
 renderUserSwitch();
 setupWorkoutTab();
