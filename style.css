@@ -586,3 +586,67 @@ body {
   70%  { transform: scale(1.05); opacity: 1; }
   100% { transform: scale(1); }
 }
+
+/* ===== קושי לכל סט ===== */
+.sets.diffs { align-items: center; }
+.diff-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: #9ca3af;
+  text-align: center;
+}
+.sets.diffs input { padding: 6px; font-size: 14px; }
+
+/* ===== הערות ===== */
+textarea {
+  width: 100%;
+  padding: 14px;
+  margin-bottom: 10px;
+  background: #1a1d24;
+  border: 1px solid #333845;
+  border-radius: 12px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+textarea:focus { outline: none; border-color: #f2dec3; }
+.note-row td { color: #9ca3af; font-size: 13px; }
+.notes-list { list-style: none; }
+.notes-list li {
+  padding: 8px 0;
+  border-bottom: 1px solid #333845;
+  font-size: 14px;
+}
+
+/* ===== סופר-סט ===== */
+.exercise-card.in-superset { border-right: 3px solid #f2dec3; }
+.tab .link-bar {
+  margin: -6px 0 6px;
+  padding: 6px;
+  background: none;
+  border: 1px dashed #333845;
+  border-radius: 10px;
+  color: #9ca3af;
+  font-size: 13px;
+  font-weight: 500;
+}
+.tab .link-bar:hover { background: #252932; }
+.tab .link-bar.linked {
+  border-style: solid;
+  border-color: #f2dec3;
+  color: #f2dec3;
+}
+
+/* ===== סטופר לפלנק ===== */
+.stopwatch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #1a1d24;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+}
+.stopwatch b { font-size: 26px; color: #f2dec3; }

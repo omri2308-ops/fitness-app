@@ -29,20 +29,21 @@ const DEFAULT_EXERCISES = {
   "כפיפת מרפקים":             { min: 10, max: 12, step: 1 },
   "פטישים":                   { min: 10, max: 12, step: 1 },
   "לחיצה צרפתית":             { min: 10, max: 12, step: 1 },
-  "משקולת מאחורי הראש":       { min: 10, max: 12, step: 1 }
+  "משקולת מאחורי הראש":       { min: 10, max: 12, step: 1 },
+  "פלנק סטטי":                { sets: 1, unit: "sec", min: null, max: null, step: 0, group: "בטן", note: "אפשר להוסיף משקל" }
 };
 
 // ===== 3. התוכנית (ברירת המחדל של עומרי) =====
 const DEFAULT_PROGRAM = {
   A: ["מתח רחב", "לחיצת חזה בשיפוע נייטרלי", "חתירה בעמידה", "פרפר בשיפוע נייטרלי",
       "לאנצים (לכל רגל)", "לחיצת כתף", "הרחקה לצדדים", "תאומים במדרגה",
-      "כפיפת מרפקים", "לחיצה צרפתית"],
+      "כפיפת מרפקים", "לחיצה צרפתית", "פלנק סטטי"],
   B: ["מתח צר", "לחיצת חזה בשיפוע חיובי", "פשיטות גב בכיסא רומי", "שכיבות סמיכה",
       "לאנצים (לכל רגל)", "הרחקה לצדדים", "כתף אחורית על ספסל", "תאומים במדרגה",
-      "פטישים", "משקולת מאחורי הראש"],
+      "פטישים", "משקולת מאחורי הראש", "פלנק סטטי"],
   C: ["מתח רחב", "לחיצת חזה בשיפוע שלילי", "חתירה בעמידה", "שכיבות סמיכה",
       "לאנצים (לכל רגל)", "לחיצת כתף", "כתף אחורית על ספסל", "תאומים במדרגה",
-      "כפיפת מרפקים", "לחיצה צרפתית"]
+      "כפיפת מרפקים", "לחיצה צרפתית", "פלנק סטטי"]
 };
 
 // ===== 3ב. התוכנית של איליי =====
@@ -82,6 +83,10 @@ const DEFAULTS = {
 
 // למי יש אימון גמיש: 🔄 החלפה, ➖ הסרה ו-➕ הוספה של תרגילים לאותו יום
 const FLEX_USERS = ["wife"];
+
+// למי יש טיימר מנוחה (ולמי יש סופר-סטים)
+const TIMER_USERS = ["omri"];
+const SUPERSET_USERS = ["omri"];
 
 function copy(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -145,47 +150,85 @@ function unitOf(ex) {
   return ex.unit === "sec" ? "שניות" : "חזרות";
 }
 
-// מחשב כמה לעשות היום לפי הפעם הקודמת
-function nextTarget(ex, last) {
-  if (!last) return null;
-  const add = ex.unit === "sec" ? 5 : 1;   // בשניות מוסיפים 5, בחזרות 1
-  const lastReps = [];
-  for (let s = 0; s < setsOf(ex); s++) lastReps.push(last.reps[s] || 0);
-  const best = Math.max(...lastReps);
-
-  // הגעת למקסימום בכל הסטים - עולים במשקל וחוזרים למינימום
-  if (ex.max && lastReps.every(r => r >= ex.max)) {
-    return { weight: last.weight + ex.step, reps: lastReps.map(() => ex.min || "מקס׳"), up: ex.step > 0 };
+// הקושי של כל סט (ברישומים ישנים יש רק קושי אחד לכל התרגיל)
+function diffsOf(log, sets) {
+  const list = [];
+  for (let s = 0; s < sets; s++) {
+    list.push((log.diffs && log.diffs[s]) || log.difficulty || 0);
   }
-  // היה קשה מאוד - חוזרים על אותו דבר
-  if (last.difficulty >= 10) {
-    return { weight: last.weight, reps: lastReps.map(r => r || best), same: true };
-  }
-  // מוסיפים לכל סט (עד המקסימום)
-  return {
-    weight: last.weight,
-    reps: lastReps.map(r => {
-      const next = (r || best) + add;
-      return ex.max ? Math.min(next, ex.max) : next;
-    })
-  };
+  return list;
 }
 
-function recommendation(ex, last) {
+// מחשב כמה לעשות היום לפי הפעם הקודמת.
+// posToday = המקום של התרגיל באימון של היום (1 = ראשון)
+function nextTarget(ex, last, posToday) {
+  if (!last) return null;
+  const sets = setsOf(ex);
+  const add = ex.unit === "sec" ? 5 : 1;   // בשניות מוסיפים 5, בחזרות 1
+  const lastReps = [];
+  for (let s = 0; s < sets; s++) lastReps.push(last.reps[s] || 0);
+  const lastDiffs = diffsOf(last, sets);
+  const best = Math.max(...lastReps);
+
+  // היום התרגיל מגיע מאוחר יותר באימון (3 מקומות ומעלה) - כבר עייפים
+  const later = !!(posToday && last.pos && posToday - last.pos >= 3);
+  const earlier = !!(posToday && last.pos && last.pos - posToday >= 3);
+
+  // הגעת למקסימום בכל הסטים (ולא הכול היה על 10) - עולים במשקל
+  if (ex.max && lastReps.every(r => r >= ex.max) && !lastDiffs.every(d => d >= 10)) {
+    return { weight: last.weight + ex.step, reps: lastReps.map(() => ex.min || "מקס׳"), up: ex.step > 0 };
+  }
+
+  // כל סט לפי הקושי שלו: קל (6 ומטה) +2, בינוני +1, קשה מאוד (10) - אותו דבר
+  let allSame = true;
+  const reps = lastReps.map((r, s) => {
+    const base = r || best;
+    const d = lastDiffs[s];
+    let plus = add;
+    if (later || d >= 10) plus = 0;
+    else if (d && d <= 6) plus = add * 2;
+    if (plus > 0) allSame = false;
+    const next = base + plus;
+    return ex.max ? Math.min(next, ex.max) : next;
+  });
+
+  return { weight: last.weight, reps: reps, later: later, earlier: earlier, same: allSame && !later };
+}
+
+function recommendation(ex, last, posToday) {
   if (!last) {
     if (ex.min) return "🎯 פעם ראשונה: התחל ב-" + ex.min + " " + unitOf(ex) + " בכל סט";
     return "🎯 פעם ראשונה: כמה שיותר " + unitOf(ex) + " בכל סט";
   }
-  const t = nextTarget(ex, last);
+  const t = nextTarget(ex, last, posToday);
   const w = t.weight > 0 ? t.weight + " ק״ג × " : "";
   const u = ex.unit === "sec" ? " שנ׳" : "";
+  const diffs = diffsOf(last, setsOf(ex)).filter(d => d);
 
-  let text = "📋 פעם קודמת (" + last.date + "): " + logText(last) + u +
-             (last.difficulty ? " · קושי " + last.difficulty : "");
+  let text = "📋 פעם קודמת (" + last.date +
+             (last.pos ? ", תרגיל #" + last.pos : "") + (last.superset ? " 🔗" : "") + "): " +
+             logText(last) + u + (diffs.length ? " · קושי " + diffs.join("/") : "");
+  if (last.note) text += "<br>📝 " + last.note;
   text += "<br><b>🎯 היום: " + w + t.reps.join(" / ") + u + "</b>";
   if (t.up) text += " 🔥 עולים במשקל!";
+  if (t.later) text += "<br>🕐 היום התרגיל מאוחר יותר באימון (#" + posToday + " במקום #" + last.pos + ") – מספיק לשמור על אותו דבר";
+  else if (t.earlier) text += "<br>⚡ היום התרגיל מוקדם יותר באימון – הזדמנות לשבור שיא";
   if (t.same) text += " (היה קשה – חוזרים על אותו דבר)";
   return text;
+}
+
+// השיא בתרגיל
+function recordText(name, ex) {
+  const logs = getLogs(name);
+  if (!logs.length) return "";
+  if (ex.unit === "sec") {
+    let best = logs[0];
+    logs.forEach(l => { if (Math.max(...l.reps) > Math.max(...best.reps)) best = l; });
+    return "🏆 שיא: " + Math.max(...best.reps) + " שנ׳" + (best.weight > 0 ? " עם " + best.weight + " ק״ג" : "");
+  }
+  const maxW = Math.max(...logs.map(l => l.weight));
+  if (maxW > 0) return "🏆 שיא: " + maxW + " ק״ג";
+  return "🏆 שיא: " + Math.max(...logs.map(l => Math.max(...l.reps))) + " חזרות בסט";
 }
 
 function targetText(ex) {
@@ -198,9 +241,9 @@ function targetText(ex) {
   return t + (ex.note ? " · " + ex.note : "");
 }
 
-function suggestedWeight(ex, last) {
+function suggestedWeight(ex, last, posToday) {
   if (!last) return ex.start || "";
-  return nextTarget(ex, last).weight;
+  return nextTarget(ex, last, posToday).weight;
 }
 
 // ===== 6. הצגת התרגילים של אימון =====
@@ -298,10 +341,99 @@ function resetToday(letter) {
   renderWorkout(letter);
 }
 
+// ----- סופר-סט 🔗 -----
+// קבוע: data.links = { A: ["לחיצת כתף"] } = התרגיל מחובר לתרגיל שאחריו
+// להיום בלבד: data.todayLinks = { date, map: { A: { "לחיצת כתף": true/false } } }
+function getLinks() {
+  return loadData().links || {};
+}
+
+function isLinked(letter, i) {
+  const list = getTodayList(letter);
+  if (i >= list.length - 1) return false;
+  const data = loadData();
+  const t = data.todayLinks;
+  const name = list[i].name;
+  if (t && t.date === todayHe() && t.map[letter] && name in t.map[letter]) return t.map[letter][name];
+  return (getLinks()[letter] || []).includes(list[i].orig);
+}
+
+// חיבור/ניתוק להיום בלבד
+function toggleTodayLink(letter, i) {
+  const data = loadData();
+  if (!data.todayLinks || data.todayLinks.date !== todayHe()) data.todayLinks = { date: todayHe(), map: {} };
+  if (!data.todayLinks.map[letter]) data.todayLinks.map[letter] = {};
+  const now = isLinked(letter, i);
+  data.todayLinks.map[letter][getTodayList(letter)[i].name] = !now;
+  saveData(data);
+  renderWorkout(letter);
+}
+
+// ----- סטופר לתרגילים בזמן (פלנק) -----
+let sw = null;
+
+function toggleStopwatch(i, best) {
+  if (sw && sw.i === i) {
+    stopStopwatch();
+    return;
+  }
+  if (sw) stopStopwatch();
+  unlockAudio();
+  sw = { i: i, start: Date.now(), best: best || 0, beeped: false };
+  document.getElementById("swBtn" + i).textContent = "⏹️ עצור";
+  sw.interval = setInterval(() => {
+    const sec = Math.floor((Date.now() - sw.start) / 1000);
+    if (sw.best && sec > sw.best && !sw.beeped) {
+      sw.beeped = true;
+      beep();   // צפצוף כשעוברים את השיא
+    }
+    document.getElementById("sw" + i).textContent = timeText(sec) + (sw.beeped ? " 🏆" : "");
+  }, 200);
+}
+
+function stopStopwatch() {
+  if (!sw) return;
+  const i = sw.i;
+  const sec = Math.floor((Date.now() - sw.start) / 1000);
+  clearInterval(sw.interval);
+  sw = null;
+  // הזמן נכנס לסט הראשון שעוד ריק
+  for (let s = 0; ; s++) {
+    const input = document.getElementById("r" + i + "-" + s);
+    if (!input) break;
+    if (!input.value) {
+      input.value = sec;
+      break;
+    }
+  }
+  const btn = document.getElementById("swBtn" + i);
+  if (btn) btn.textContent = "⏱️ התחל";
+}
+
+// ----- הערות לאימון -----
+function noteKey(letter) {
+  return todayHe() + " · אימון " + letter;
+}
+
+function saveWorkoutNote(letter) {
+  const data = loadData();
+  if (!data.workoutNotes) data.workoutNotes = {};
+  const text = document.getElementById("workoutNote").value.trim();
+  if (text) data.workoutNotes[noteKey(letter)] = text;
+  else delete data.workoutNotes[noteKey(letter)];
+  saveData(data);
+  document.getElementById("workoutNoteMsg").textContent = "✅ ההערה נשמרה";
+}
+
 function renderWorkout(letter) {
+  if (sw) {
+    clearInterval(sw.interval);
+    sw = null;
+  }
   const list = document.getElementById("exerciseList");
   list.innerHTML = "";
   const flex = FLEX_USERS.includes(USER);
+  const supersets = SUPERSET_USERS.includes(USER);
   const today = getTodayList(letter);
 
   // סיכום הנפח של היום
@@ -317,12 +449,14 @@ function renderWorkout(letter) {
   today.forEach((item, i) => {
     const name = item.name;
     const ex = slotSettings(letter, i);
+    const pos = i + 1;                      // המקום של התרגיל באימון של היום
     const last = getLastLog(name);
     const todayLog = getTodayLog(name);    // אם כבר שמרת היום - הנתונים חוזרים לשדות
-    const t = nextTarget(ex, last);         // היעד להיום
+    const t = nextTarget(ex, last, pos);    // היעד להיום
     const swapped = name !== item.orig;
+    const inSuperset = supersets && (isLinked(letter, i) || (i > 0 && isLinked(letter, i - 1)));
 
-    // 🔄 רשימת החלופות
+    // 🔄 החלפה ו-➖ הסרה (אימון גמיש)
     let swapHtml = "";
     let buttons = "";
     if (flex) {
@@ -338,31 +472,58 @@ function renderWorkout(letter) {
       </span>`;
     }
 
-    // שדות הסטים - לפי מספר הסטים של התרגיל
-    let inputs = `<input type="number" id="w${i}" placeholder="ק״ג" value="${todayLog ? todayLog.weight : suggestedWeight(ex, last)}">`;
+    // שורת הסטים + שורת קושי לכל סט
+    const startW = todayLog ? todayLog.weight : suggestedWeight(ex, last, pos);
+    let repInputs = `<input type="number" id="w${i}" placeholder="ק״ג" value="${startW}">`;
+    let diffInputs = `<span class="diff-label">קושי</span>`;
+    const todayDiffs = todayLog ? diffsOf(todayLog, setsOf(ex)) : [];
     for (let s = 0; s < setsOf(ex); s++) {
       const value = todayLog ? (todayLog.reps[s] || "") : "";
       const hint = (t && typeof t.reps[s] === "number") ? "יעד " + t.reps[s] : "סט " + (s + 1);
-      inputs += `<input type="number" id="r${i}-${s}" placeholder="${hint}" value="${value}">`;
+      repInputs += `<input type="number" id="r${i}-${s}" placeholder="${hint}" value="${value}">`;
+      diffInputs += `<input type="number" id="q${i}-${s}" min="1" max="10" placeholder="1-10" value="${todayDiffs[s] || ""}">`;
+    }
+
+    // סטופר לתרגילים בזמן
+    let stopwatch = "";
+    if (ex.unit === "sec") {
+      const best = getLogs(name).reduce((m, l) => Math.max(m, ...l.reps), 0);
+      stopwatch = `<div class="stopwatch">
+        <b id="sw${i}">0:00</b>
+        <button class="swap-btn" id="swBtn${i}" onclick="toggleStopwatch(${i}, ${best})">⏱️ התחל</button>
+      </div>`;
     }
 
     const card = document.createElement("div");
-    card.className = "exercise-card";
+    card.className = "exercise-card" + (inSuperset ? " in-superset" : "");
     card.innerHTML = `
       <div class="ex-head">
-        <h3>${i + 1}. ${name}</h3>
+        <h3>${pos}. ${name}</h3>
         ${buttons}
       </div>
       ${swapped ? `<p class="target">🔄 במקום: ${item.orig}</p>` : ""}
       ${swapHtml}
       <p class="target">${targetText(ex)}</p>
-      <p class="tip">${recommendation(ex, last)}</p>
-      <div class="sets">${inputs}</div>
-      <input type="number" id="d${i}" min="1" max="10" placeholder="רמת קושי 1-10" value="${todayLog && todayLog.difficulty ? todayLog.difficulty : ""}">
+      <p class="target">${recordText(name, ex)}</p>
+      <p class="tip">${recommendation(ex, last, pos)}</p>
+      ${stopwatch}
+      <div class="sets">${repInputs}</div>
+      <div class="sets diffs">${diffInputs}</div>
+      <input type="text" id="n${i}" placeholder="📝 הערה לתרגיל (לא חובה)" value="${todayLog && todayLog.note ? todayLog.note : ""}">
       <button onclick="saveExercise('${letter}', ${i})">שמור תרגיל</button>
       <p class="msg" id="m${i}"></p>
     `;
     list.appendChild(card);
+
+    // 🔗 חיבור לסופר-סט עם התרגיל הבא
+    if (supersets && i < today.length - 1) {
+      const linked = isLinked(letter, i);
+      const linkBar = document.createElement("button");
+      linkBar.className = "link-bar" + (linked ? " linked" : "");
+      linkBar.textContent = linked ? "🔗 סופר-סט עם התרגיל הבא · לחץ לניתוק" : "🔗 חבר לסופר-סט";
+      linkBar.addEventListener("click", () => toggleTodayLink(letter, i));
+      list.appendChild(linkBar);
+    }
   });
 
   // ➕ הוספת תרגיל מהמאגר שלה (מסודר לפי קבוצות שרירים)
@@ -391,30 +552,57 @@ function renderWorkout(letter) {
     `;
     list.appendChild(addBox);
   }
+
+  // 📝 הערות לאימון של היום
+  const notes = loadData().workoutNotes || {};
+  const noteBox = document.createElement("div");
+  noteBox.className = "exercise-card";
+  noteBox.innerHTML = `
+    <h3>📝 הערות לאימון</h3>
+    <textarea id="workoutNote" rows="3" placeholder="למשל: ישנתי רע, התחלתי מתח בסוף, חדר כושר עמוס...">${notes[noteKey(letter)] || ""}</textarea>
+    <button onclick="saveWorkoutNote('${letter}')">שמור הערה</button>
+    <p class="msg" id="workoutNoteMsg"></p>
+  `;
+  list.appendChild(noteBox);
 }
 
 // ===== 7. שמירת תרגיל =====
-// שמירת רישום אחד (משמש גם את התוכנית של עומרי וגם את האימון החופשי)
-// אם כבר שמרת את התרגיל היום - הרישום מתעדכן (לא נוצרת שורה חדשה)
-function addLog(name, weight, reps, difficulty) {
+// שמירת רישום אחד. אם כבר שמרת את התרגיל היום - הרישום מתעדכן (לא נוצרת שורה חדשה)
+// diffs = קושי לכל סט, extra = { note, superset, noRest }
+function addLog(name, weight, reps, diffs, extra) {
+  extra = extra || {};
+  if (typeof diffs === "number") diffs = diffs ? [diffs] : [];   // אימון חופשי: קושי אחד
   const data = loadData();
   if (!data.logs[name]) data.logs[name] = [];
   const logs = data.logs[name];
+  const today = todayHe();
+  const existing = (logs.length && logs[logs.length - 1].date === today) ? logs[logs.length - 1] : null;
+
+  // המקום של התרגיל באימון: כמה תרגילים אחרים כבר נשמרו היום + 1
+  let pos = existing && existing.pos;
+  if (!pos) {
+    pos = Object.keys(data.logs).filter(n => n !== name && data.logs[n].some(l => l.date === today)).length + 1;
+  }
+
   const entry = {
-    date: todayHe(),
+    date: today,
     time: Date.now(),
     weight: weight,
     reps: reps,
-    difficulty: difficulty
+    diffs: diffs,
+    difficulty: diffs.length ? Math.max(...diffs) : 0,
+    pos: pos,
+    note: extra.note || "",
+    superset: !!extra.superset
   };
 
-  if (logs.length && logs[logs.length - 1].date === entry.date) {
+  if (existing) {
     logs[logs.length - 1] = entry;   // מעדכנים את הרישום של היום
   } else {
     logs.push(entry);                // יום חדש - רישום חדש
   }
   saveData(data);
-  startRest(getRestSeconds());   // מפעיל את טיימר המנוחה
+  if (!extra.noRest) startRest(getRestSeconds());   // טיימר מנוחה (לא באמצע סופר-סט)
 }
 
 // ניקוי: אם יש כמה רישומים באותו יום - נשאר רק האחרון
@@ -437,10 +625,12 @@ function saveExercise(letter, i) {
   const ex = slotSettings(letter, i);
   const weight = Number(document.getElementById("w" + i).value) || 0;
   const reps = [];
+  const diffs = [];
   for (let s = 0; s < setsOf(ex); s++) {
     reps.push(Number(document.getElementById("r" + i + "-" + s).value) || 0);
+    diffs.push(Number(document.getElementById("q" + i + "-" + s).value) || 0);
   }
-  const difficulty = Number(document.getElementById("d" + i).value) || 0;
+  const note = document.getElementById("n" + i).value.trim();
   const msg = document.getElementById("m" + i);
 
   if (reps.every(r => r === 0)) {
@@ -448,8 +638,21 @@ function saveExercise(letter, i) {
     return;
   }
 
-  addLog(name, weight, reps, difficulty);
-  msg.textContent = "✅ נשמר!";
+  // סופר-סט: אם התרגיל מחובר לבא אחריו - בלי מנוחה, ישר לתרגיל הבא
+  const supersets = SUPERSET_USERS.includes(USER);
+  const linkedNext = supersets && isLinked(letter, i);
+  const linkedPrev = supersets && i > 0 && isLinked(letter, i - 1);
+
+  // שיא חדש?
+  const before = getLogs(name).filter(l => l.date !== todayHe());
+  const oldBest = before.reduce((m, l) => Math.max(m, ex.unit === "sec" ? Math.max(...l.reps) : l.weight), 0);
+  const nowBest = ex.unit === "sec" ? Math.max(...reps) : weight;
+
+  addLog(name, weight, reps, diffs, { note: note, superset: linkedNext || linkedPrev, noRest: linkedNext });
+
+  let text = linkedNext ? "✅ נשמר – ישר לתרגיל הבא 🔗" : "✅ נשמר!";
+  if (before.length && nowBest > oldBest) text += " 🏆 שיא חדש!";
+  msg.textContent = text;
 }
 
 // ===== 8. מעבר בין הלשוניות =====
@@ -560,13 +763,15 @@ function renderHistory() {
     // כל שורה מקבלת כפתור מחיקה. החדשה ביותר מופיעה למעלה
     let logRows = "";
     logs.forEach((l, index) => {
+      const d = (l.diffs && l.diffs.some(x => x)) ? l.diffs.join("/") : (l.difficulty || "-");
       logRows = `<tr>
         <td>${l.date}</td>
         <td>${l.weight}</td>
         <td>${l.reps.join("/")}</td>
-        <td>${l.difficulty || "-"}</td>
+        <td>${d}</td>
+        <td>${l.pos ? "#" + l.pos : "-"}${l.superset ? " 🔗" : ""}</td>
         <td><button class="del" onclick="deleteLog('${name}', ${index})">🗑</button></td>
-      </tr>` + logRows;
+      </tr>` + (l.note ? `<tr class="note-row"><td colspan="6">📝 ${l.note}</td></tr>` : "") + logRows;
     });
 
     details += `<details data-ex="${n}">
@@ -578,7 +783,7 @@ function renderHistory() {
       </div>
       <canvas class="ex-chart"></canvas>
       <table>
-        <tr><th>תאריך</th><th>ק״ג</th><th>חזרות</th><th>קושי</th><th></th></tr>
+        <tr><th>תאריך</th><th>ק״ג</th><th>חזרות</th><th>קושי</th><th>מיקום</th><th></th></tr>
         ${logRows}
       </table>
     </details>`;
@@ -595,6 +800,7 @@ function renderHistory() {
     <p class="target">* ההתקדמות מחושבת לפי משקל × סך החזרות. אם עוד לא עברו שבועיים, מוצג האימון הראשון.</p>
     <h3>היסטוריה מלאה</h3>
     ${details}
+    ${workoutNotesHtml(data)}
   `;
 
   // הגרף של כל תרגיל נבנה רק כשפותחים אותו
@@ -606,6 +812,16 @@ function renderHistory() {
       }
     });
   });
+}
+
+// 📝 הערות האימונים (מהחדש לישן)
+function workoutNotesHtml(data) {
+  const notes = data.workoutNotes || {};
+  const keys = Object.keys(notes).reverse();
+  if (!keys.length) return "";
+  return `<details><summary>📝 הערות אימונים</summary>
+    <ul class="notes-list">${keys.map(k => `<li><b>${k}</b><br>${notes[k]}</li>`).join("")}</ul>
+  </details>`;
 }
 
 // גרף התקדמות של תרגיל
@@ -998,11 +1214,14 @@ function setupWorkoutTab() {
   document.getElementById("editProgramBtn").textContent = hasProgram ? "✏️ עריכת תוכנית" : "✏️ בניית תוכנית קבועה";
   currentWorkout = null;
   renderPicker();
+  renderRestPicker();
   closeEditor();
   if (!hasProgram) renderFreeWorkout();
 }
 
 function switchUser(id) {
+  stopRest();
+  closeRestBanner();
   USER = id;
   localStorage.setItem("currentUser", id);
   renderUserSwitch();
@@ -1835,6 +2054,9 @@ function timeText(sec) {
 // כפתורי בחירת זמן המנוחה בלשונית האימון
 function renderRestPicker() {
   const box = document.getElementById("restPicker");
+  const hasTimer = TIMER_USERS.includes(USER);
+  box.style.display = hasTimer ? "" : "none";
+  document.getElementById("quickTimer").style.display = hasTimer ? "" : "none";
   box.innerHTML = "⏱️";
   REST_OPTIONS.forEach(sec => {
     const b = document.createElement("button");
@@ -1879,6 +2101,7 @@ function beep() {
 }
 
 function startRest(seconds) {
+  if (!TIMER_USERS.includes(USER)) return;   // משתמש בלי טיימר
   unlockAudio();
   restEnd = Date.now() + seconds * 1000;
   document.getElementById("restTimer").classList.add("show");
@@ -1976,10 +2199,17 @@ function renderEditor() {
   // רשימת התרגילים באימון שנבחר
   let list = "";
   if (editWorkout) {
+    const links = getLinks()[editWorkout] || [];
+    const canLink = SUPERSET_USERS.includes(USER);
     program[editWorkout].forEach((name, i) => {
+      const last = i === program[editWorkout].length - 1;
+      const linkBtn = (canLink && !last)
+        ? `<button class="del" onclick="toggleLinkPermanent(${i})">${links.includes(name) ? "🔗" : "⛓️‍💥"}</button>`
+        : "";
       list += `<li>
-        <span><b>${i + 1}. ${name}</b><br><small class="target">${targetText(exList[name] || {})}</small></span>
+        <span><b>${i + 1}. ${name}</b>${links.includes(name) && !last ? " 🔗" : ""}<br><small class="target">${targetText(exList[name] || {})}</small></span>
         <span>
+          ${linkBtn}
           <button class="del" onclick="moveExercise(${i}, -1)">⬆️</button>
           <button class="del" onclick="moveExercise(${i}, 1)">⬇️</button>
           <button class="del" onclick="removeExercise(${i})">🗑</button>
@@ -2046,6 +2276,19 @@ function renderEditor() {
     document.getElementById("newExGroup").value = ex.group || "";
     document.getElementById("newExNote").value = ex.note || "";
   });
+}
+
+// 🔗 סופר-סט קבוע בתוכנית: התרגיל מחובר לתרגיל שאחריו
+function toggleLinkPermanent(i) {
+  const data = loadData();
+  if (!data.links) data.links = {};
+  if (!data.links[editWorkout]) data.links[editWorkout] = [];
+  const name = getProgram()[editWorkout][i];
+  const list = data.links[editWorkout];
+  if (list.includes(name)) data.links[editWorkout] = list.filter(n => n !== name);
+  else list.push(name);
+  saveData(data);
+  renderEditor();
 }
 
 function selectEditWorkout(k) {
@@ -2137,7 +2380,22 @@ function resetProgram() {
   renderEditor();
 }
 
+// ===== 24. הוספת פלנק סטטי לתוכנית של עומרי (פעם אחת) =====
+function ensurePlank() {
+  const key = "fitness_omri";
+  const data = JSON.parse(localStorage.getItem(key));
+  if (!data || !data.program || data.plankAdded) return;
+  if (!data.exercises) data.exercises = copy(DEFAULT_EXERCISES);
+  data.exercises["פלנק סטטי"] = copy(DEFAULT_EXERCISES["פלנק סטטי"]);
+  Object.keys(data.program).forEach(k => {
+    if (!data.program[k].includes("פלנק סטטי")) data.program[k].push("פלנק סטטי");
+  });
+  data.plankAdded = true;
+  localStorage.setItem(key, JSON.stringify(data));
+}
+
 // ===== 15. הפעלה כשהאפליקציה נפתחת =====
+ensurePlank();
 cleanDuplicates();
 renderUserSwitch();
 setupWorkoutTab();
