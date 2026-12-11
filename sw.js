@@ -1,47 +1,28 @@
-// ===== Service Worker: מאפשר לאפליקציה לעבוד גם בלי אינטרנט =====
-// כשמשנים קוד – מעלים את המספר (v1 → v2), כדי שהגרסה החדשה תיטען
-const CACHE = 'finance-app-v2';
+// ===== עבודה בלי אינטרנט =====
+// כשיש אינטרנט - טוענים את הגרסה החדשה ושומרים עותק.
+// כשאין (או שהקליטה איטית מ-4 שניות) - משתמשים בעותק השמור.
+const CACHE = "fitness-app-v1";
 
-const FILES = [
-  './',
-  './index.html',
-  './style.css',
-  './calc.js',
-  './script.js',
-  './savings.js',
-  './savings.css',
-  './manifest.json',
-  './icon-192.png',
-  './icon-512.png',
-  './apple-touch-icon.png'
-];
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 
-// התקנה: שומרים את כל הקבצים במכשיר
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)));
-  self.skipWaiting();
+self.addEventListener("fetch", e => {
+  if (e.request.method !== "GET") return;
+  e.respondWith(networkFirst(e.request));
 });
 
-// הפעלה: מוחקים גרסאות ישנות
-self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
-    )
-  );
-  self.clients.claim();
-});
-
-// כל בקשה: קודם מנסים מהאינטרנט (כדי לקבל עדכונים), ואם אין – מהמכשיר
-self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(
-    fetch(e.request)
-      .then(res => {
-        const copy = res.clone();
-        caches.open(CACHE).then(cache => cache.put(e.request, copy));
-        return res;
-      })
-      .catch(() => caches.match(e.request))
-  );
-});
+async function networkFirst(request) {
+  const cache = await caches.open(CACHE);
+  try {
+    const timeout = new Promise((_, reject) => setTimeout(() => reject("timeout"), 4000));
+    const response = await Promise.race([fetch(request), timeout]);
+    if (response && (response.ok || response.type === "opaque")) {
+      cache.put(request, response.clone());
+    }
+    return response;
+  } catch (err) {
+    const cached = await cache.match(request, { ignoreSearch: true });
+    if (cached) return cached;
+    throw err;
+  }
+}

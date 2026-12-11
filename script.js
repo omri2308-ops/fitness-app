@@ -1,834 +1,2761 @@
-// ===== מצב האפליקציה =====
-let currentDate = new Date(); // החודש שמוצג כרגע
-let currentJob = 'all';       // איזו עבודה מוצגת בלוח: all / security / appraisal
+// ===== 1. הגדרות ומשתמשים =====
+// כדי לשנות שם - מחליפים את הטקסט בתוך המירכאות
+const USERS = {
+  omri: "עומרי",
+  wife: "איליי"};
 
-// ===== סוגי משמרות =====
-const SHIFT_TYPES = {
-  security: [
-    { id: 'morning8',  name: 'בוקר 8',    short: 'בוקר',  start: '06:00', end: '14:00' },
-    { id: 'noon8',     name: 'צהריים 8',  short: 'צהר׳',  start: '14:00', end: '22:00' },
-    { id: 'night8',    name: 'לילה 8',    short: 'לילה',  start: '22:00', end: '06:00' },
-    { id: 'morning12', name: 'בוקר 12',   short: 'ב-12',  start: '06:00', end: '18:00' },
-    { id: 'night12',   name: 'לילה 12',   short: 'ל-12',  start: '18:00', end: '06:00' },
-    { id: 'training',  name: 'יום עיון / אימון ירי', short: 'עיון', start: '08:00', end: '16:00' },
-    { id: 'vacation',  name: '🏖️ חופשה', short: 'חופש',  start: '', end: '' },
-    { id: 'sick',      name: '🤒 מחלה',  short: 'מחלה',  start: '', end: '' }
-  ],
-  appraisal: [
-    { id: 'workday', name: 'יום עבודה', short: 'שמאות', start: '06:00', end: '14:00' }
-  ]
+// מי המשתמש הפעיל (האפליקציה זוכרת מי השתמש אחרון)
+let USER = localStorage.getItem("currentUser") || "omri";
+let currentTab = "workout";
+
+// ===== 2. רשימת התרגילים (ברירת המחדל של עומרי) =====
+// min = מינימום חזרות, max = מקסימום חזרות, step = בכמה ק״ג להעלות
+// null = אין מספר קבוע (כמה שיותר)
+const DEFAULT_EXERCISES = {
+  "מתח רחב":                  { min: null, max: 12, step: 2.5 },
+  "מתח צר":                   { min: 10, max: 12, step: 2.5 },
+  "חתירה בעמידה":             { min: 8,  max: 10, step: 2 },
+  "פשיטות גב בכיסא רומי":     { min: 12, max: 15, step: 2 },
+  "לחיצת חזה בשיפוע נייטרלי": { min: 10, max: 12, step: 2 },
+  "לחיצת חזה בשיפוע חיובי":   { min: 10, max: 12, step: 2 },
+  "לחיצת חזה בשיפוע שלילי":   { min: 10, max: 12, step: 2 },
+  "פרפר בשיפוע נייטרלי":      { min: 10, max: 12, step: 1 },
+  "שכיבות סמיכה":             { min: null, max: null, step: 0 },
+  "לאנצים (לכל רגל)":         { min: 10, max: 12, step: 2 },
+  "תאומים במדרגה":            { min: 15, max: 20, step: 2 },
+  "לחיצת כתף":                { min: 8,  max: 10, step: 2 },
+  "הרחקה לצדדים":             { min: 10, max: 12, step: 1 },
+  "כתף אחורית על ספסל":       { min: 10, max: 12, step: 1 },
+  "כפיפת מרפקים":             { min: 10, max: 12, step: 1 },
+  "פטישים":                   { min: 10, max: 12, step: 1 },
+  "לחיצה צרפתית":             { min: 10, max: 12, step: 1 },
+  "משקולת מאחורי הראש":       { min: 10, max: 12, step: 1 },
+  "פלנק סטטי":                { sets: 1, unit: "sec", min: null, max: null, step: 0, group: "בטן", note: "אפשר להוסיף משקל" }
 };
 
-// סוגים שהם היעדרות (בוחרים להם טווח תאריכים ולא שעות)
-const ABSENCE_TYPES = ['vacation', 'sick'];
-
-// ===== שמירת נתונים במכשיר =====
-let shifts = [];
-try {
-  shifts = JSON.parse(localStorage.getItem('shifts')) || [];
-} catch (e) {
-  shifts = [];
-}
-
-function saveShifts() {
-  try {
-    localStorage.setItem('shifts', JSON.stringify(shifts));
-  } catch (e) {
-    alert('לא הצלחתי לשמור את הנתונים');
-  }
-}
-
-// הופך תאריך לטקסט, למשל "2026-12-10"
-function dateKey(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-// ===== אלמנטים מהדף =====
-const calendarEl = document.getElementById('calendar');
-const monthTitleEl = document.getElementById('month-title');
-const prevBtn = document.getElementById('prev-month');
-const nextBtn = document.getElementById('next-month');
-
-const modal = document.getElementById('shift-modal');
-const modalTitle = document.getElementById('modal-title');
-const dayShiftsEl = document.getElementById('day-shifts');
-const typeSelect = document.getElementById('shift-type');
-const startInput = document.getElementById('shift-start');
-const endInput = document.getElementById('shift-end');
-const timeRow = document.getElementById('time-row');
-const rangeRow = document.getElementById('range-row');
-const rangeFrom = document.getElementById('range-from');
-const rangeTo = document.getElementById('range-to');
-
-// ===== תאריך עברי =====
-const hebrewFormatter = new Intl.DateTimeFormat('he-IL-u-ca-hebrew', { day: 'numeric', month: 'long' });
-
-// הופך מספר לאותיות עבריות (10 → י׳, 15 → ט״ו)
-function hebrewNumber(n) {
-  if (n === 15) return 'ט״ו';
-  if (n === 16) return 'ט״ז';
-  const tens = ['', 'י', 'כ', 'ל'];
-  const ones = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'];
-  const letters = tens[Math.floor(n / 10)] + ones[n % 10];
-  if (letters.length === 1) return letters + '׳';
-  return letters.slice(0, -1) + '״' + letters.slice(-1);
-}
-
-// מחזיר תאריך עברי, למשל "כ״א כסלו"
-function getHebrewDate(date) {
-  const parts = hebrewFormatter.formatToParts(date);
-  const dayValue = parts.find(p => p.type === 'day').value;
-  const month = parts.find(p => p.type === 'month').value;
-  const dayNumber = Number(dayValue);
-  const day = isNaN(dayNumber) ? dayValue : hebrewNumber(dayNumber);
-  return day + ' ' + month;
-}
-
-// ===== חגים =====
-function getHebrewParts(date) {
-  const parts = hebrewFormatter.formatToParts(date);
-  return {
-    day: Number(parts.find(p => p.type === 'day').value),
-    month: parts.find(p => p.type === 'month').value
-  };
-}
-
-// חגים קבועים לפי חודש עברי ויום
-const HOLIDAYS = {
-  'תשרי': { 1: 'ראש השנה', 2: 'ראש השנה', 10: 'יום כיפור', 15: 'סוכות', 22: 'שמחת תורה' },
-  'ניסן': { 15: 'פסח', 21: 'שביעי של פסח' },
-  'סיוון': { 6: 'שבועות' }
+// ===== 3. התוכנית (ברירת המחדל של עומרי) =====
+const DEFAULT_PROGRAM = {
+  A: ["מתח רחב", "לחיצת חזה בשיפוע נייטרלי", "חתירה בעמידה", "פרפר בשיפוע נייטרלי",
+      "לאנצים (לכל רגל)", "לחיצת כתף", "הרחקה לצדדים", "תאומים במדרגה",
+      "כפיפת מרפקים", "לחיצה צרפתית", "פלנק סטטי"],
+  B: ["מתח צר", "לחיצת חזה בשיפוע חיובי", "פשיטות גב בכיסא רומי", "שכיבות סמיכה",
+      "לאנצים (לכל רגל)", "הרחקה לצדדים", "כתף אחורית על ספסל", "תאומים במדרגה",
+      "פטישים", "משקולת מאחורי הראש", "פלנק סטטי"],
+  C: ["מתח רחב", "לחיצת חזה בשיפוע שלילי", "חתירה בעמידה", "שכיבות סמיכה",
+      "לאנצים (לכל רגל)", "לחיצת כתף", "כתף אחורית על ספסל", "תאומים במדרגה",
+      "כפיפת מרפקים", "לחיצה צרפתית", "פלנק סטטי"]
 };
 
-// מחזיר את שם החג, או null אם אין חג
-function getHoliday(date) {
-  const { day, month } = getHebrewParts(date);
-  const weekday = date.getDay();
+// ===== 3ב. התוכנית של איליי =====
+// group = קבוצת שרירים (להחלפת תרגילים), sets = מספר סטים, unit: "sec" = שניות
+// start = משקל התחלתי, note = הערה שמופיעה ליד התרגיל
+const ILAY_EXERCISES = {
+  "היפטרסט בסמית משין":           { group: "ישבן ורגליים", min: 8,  max: 10, step: 2.5,  start: 15,   note: "משקל לכל צד" },
+  "הרחקת ירכיים במכונה":          { group: "ישבן ורגליים", min: 12, max: 15, step: 2.5,  start: 57.5 },
+  "לחיצת רגליים":                 { group: "ישבן ורגליים", min: 8,  max: 10, step: 2.5,  start: 20,   note: "משקל לכל צד" },
+  "פשיטות גב בכיסא רומי":         { group: "ישבן ורגליים", min: 10, max: 12, step: 2.5,  start: 10,   note: "משקל בידיים" },
+  "פשיטת מרפקים עם כבל בעמידה":   { group: "יד אחורית",    min: 10, max: 12, step: 1.25, start: 8.75 },
+  "פשיטת מרפק מעל הראש":          { group: "יד אחורית",    min: 10, max: 12, step: 1,    start: 4 },
+  "פולדאון בסופינציה":            { group: "גב",           min: 10, max: 12, step: 2.5,  start: 27.5 },
+  "פולדאון רחב / משולש צר":       { group: "גב",           min: 8,  max: 10, step: 2.5,  start: 27.5 },
+  "חתירה בהישענות במכונה":        { group: "גב",           min: 9,  max: 11, step: 2.5,  start: 25 },
+  "פרפר הפוך":                    { group: "כתף אחורית",   min: 7,  max: 10, step: 2.5,  start: 17.5 },
+  "פרפר בישיבה במכונה":           { group: "חזה",          min: 10, max: 12, step: 2.5,  start: 20 },
+  "כפיפות בטן":                   { group: "בטן", sets: 2, min: 25, max: 27, step: 0 },
+  "אלכסונים – מרפקים לברכיים":    { group: "בטן", sets: 1, unit: "sec", min: null, max: null, step: 0, note: "יעד 90 שניות" },
+  "פלנק":                         { group: "בטן", sets: 1, unit: "sec", min: null, max: null, step: 0, note: "יעד 55 שניות" },
+  "אלכסונים עם משקל":             { group: "בטן", sets: 2, min: 30, max: 30, step: 1,    start: 8 }
+};
 
-  if (HOLIDAYS[month] && HOLIDAYS[month][day]) return HOLIDAYS[month][day];
+const ILAY_PROGRAM = {
+  A: ["היפטרסט בסמית משין", "הרחקת ירכיים במכונה", "פשיטת מרפקים עם כבל בעמידה",
+      "פולדאון בסופינציה", "פשיטת מרפק מעל הראש"],
+  B: ["לחיצת רגליים", "פשיטות גב בכיסא רומי", "פולדאון רחב / משולש צר",
+      "פרפר הפוך", "פרפר בישיבה במכונה", "חתירה בהישענות במכונה"],
+  "בטן": ["כפיפות בטן", "אלכסונים – מרפקים לברכיים", "פלנק", "אלכסונים עם משקל"]
+};
 
-  // יום העצמאות זז כדי לא ליפול על שבת
-  if (month === 'אייר') {
-    if ((day === 3 || day === 4) && weekday === 4) return 'יום העצמאות';
-    if (day === 5 && weekday >= 2 && weekday <= 4) return 'יום העצמאות';
-    if (day === 6 && weekday === 2) return 'יום העצמאות';
-  }
+// תוכנית ברירת המחדל של כל משתמש
+const DEFAULTS = {
+  omri: { program: DEFAULT_PROGRAM, exercises: DEFAULT_EXERCISES },
+  wife: { program: ILAY_PROGRAM, exercises: ILAY_EXERCISES }
+};
 
-  if ((month === 'אדר' || month === 'אדר ב׳') && day === 14) return 'פורים';
+// למי יש אימון גמיש: 🔄 החלפה, ➖ הסרה ו-➕ הוספה של תרגילים לאותו יום
+const FLEX_USERS = ["wife"];
 
-  // חנוכה: 8 ימים מכ״ה כסלו
-  for (let i = 0; i < 8; i++) {
-    const past = new Date(date.getFullYear(), date.getMonth(), date.getDate() - i);
-    const p = getHebrewParts(past);
-    if (p.month === 'כסלו' && p.day === 25) return 'חנוכה';
-  }
+// למי יש טיימר מנוחה (ולמי יש סופר-סטים)
+const TIMER_USERS = ["omri"];
+const SUPERSET_USERS = ["omri"];
 
-  return null;
+function copy(obj) {
+  return JSON.parse(JSON.stringify(obj));
 }
 
-function holidayIcon(name) {
-  if (name === 'חנוכה') return '🕎';
-  if (name === 'פורים') return '🎭';
-  return '🇮🇱';
+// ===== 4. שמירה וטעינה מהזיכרון של הדפדפן =====
+function loadData() {
+  return JSON.parse(localStorage.getItem("fitness_" + USER)) || { logs: {} };
 }
 
-// ===== ציור לוח השנה =====
-function renderCalendar() {
-  const year = currentDate.getFullYear();
-  const month = currentDate.getMonth();
-
-  // כותרת: "דצמבר 2026"
-  monthTitleEl.textContent = new Intl.DateTimeFormat('he-IL', { month: 'long', year: 'numeric' }).format(currentDate);
-
-  calendarEl.innerHTML = '';
-
-  const firstDay = new Date(year, month, 1).getDay();        // באיזה יום בשבוע מתחיל החודש
-  const daysInMonth = new Date(year, month + 1, 0).getDate(); // כמה ימים יש בחודש
-
-  // משבצות ריקות לפני היום הראשון
-  for (let i = 0; i < firstDay; i++) {
-    const empty = document.createElement('div');
-    empty.className = 'day empty';
-    calendarEl.appendChild(empty);
-  }
-
-  const today = new Date();
-
-  // משבצת לכל יום בחודש
-  for (let d = 1; d <= daysInMonth; d++) {
-    const date = new Date(year, month, d);
-    const dayEl = document.createElement('div');
-    dayEl.className = 'day';
-
-    if (date.toDateString() === today.toDateString()) dayEl.classList.add('today');
-    if (date.getDay() === 6) dayEl.classList.add('saturday');
-
-    const holiday = getHoliday(date);
-    if (holiday) dayEl.classList.add('holiday');
-
-    // המשמרות של היום הזה (לפי העבודה שנבחרה למעלה)
-    const key = dateKey(date);
-    const dayShifts = shifts.filter(s => s.date === key && (currentJob === 'all' || s.job === currentJob));
-    const chips = dayShifts.map(s => `<span class="chip ${s.job} ${s.type}">${s.special ? '⭐' : ''}${s.short}</span>`).join('');
-    const dayTotal = dayShifts.reduce((sum, s) => sum + calcShift(s).total, 0);
-
-    dayEl.innerHTML = `
-      <span class="day-num">${d}</span>
-      <span class="day-heb">${getHebrewDate(date)}</span>
-      ${holiday ? `<span class="day-holiday" title="${holiday}">${holidayIcon(holiday)}</span>` : ''}
-      ${chips}
-      ${dayTotal ? `<span class="day-total">${formatMoney(Math.round(dayTotal))}</span>` : ''}
-    `;
-
-    // לחיצה על יום פותחת את החלונית
-    dayEl.addEventListener('click', () => openDay(date));
-
-    calendarEl.appendChild(dayEl);
-  }
-
-  renderSummary();
+function saveData(data) {
+  localStorage.setItem("fitness_" + USER, JSON.stringify(data));
 }
 
-// ===== מעבר בין חודשים =====
-prevBtn.addEventListener('click', () => {
-  currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1);
-  renderCalendar();
-});
+// התוכנית של המשתמש: אם נערכה - מהזיכרון, אחרת ברירת המחדל
+function getProgram() {
+  const data = loadData();
+  if (data.program) return data.program;
+  return DEFAULTS[USER] ? copy(DEFAULTS[USER].program) : {};
+}
 
-nextBtn.addEventListener('click', () => {
-  currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1);
-  renderCalendar();
-});
+function getExercises() {
+  const data = loadData();
+  if (data.exercises) return data.exercises;
+  return DEFAULTS[USER] ? copy(DEFAULTS[USER].exercises) : {};
+}
 
-// ===== בורר עבודה (הכול / אבטחה / שמאות) =====
-document.querySelectorAll('.job-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.job-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    currentJob = btn.dataset.job;
-    renderCalendar();
+function saveProgram(program, exList) {
+  const data = loadData();
+  data.program = program;
+  data.exercises = exList;
+  saveData(data);
+}
+
+// התאריך של היום כמו שהוא נשמר ברישומים (26.11.2026)
+function todayHe() {
+  return new Date().toLocaleDateString("he-IL");
+}
+
+function getLogs(name) {
+  return loadData().logs[name] || [];
+}
+
+// הפעם האחרונה שעשית את התרגיל - לפני היום
+function getLastLog(name) {
+  const logs = getLogs(name).filter(l => l.date !== todayHe());
+  return logs.length ? logs[logs.length - 1] : null;
+}
+
+// מה שכבר נשמר היום (אם יש)
+function getTodayLog(name) {
+  return getLogs(name).find(l => l.date === todayHe()) || null;
+}
+
+// ===== 5. היעד לאימון של היום =====
+function setsOf(ex) {
+  return ex.sets || 3;
+}
+
+function unitOf(ex) {
+  return ex.unit === "sec" ? "שניות" : "חזרות";
+}
+
+// הקושי של כל סט (ברישומים ישנים יש רק קושי אחד לכל התרגיל)
+function diffsOf(log, sets) {
+  const list = [];
+  for (let s = 0; s < sets; s++) {
+    list.push((log.diffs && log.diffs[s]) || log.difficulty || 0);
+  }
+  return list;
+}
+
+// מחשב כמה לעשות היום לפי הפעם הקודמת.
+// posToday = המקום של התרגיל באימון של היום (1 = ראשון)
+function nextTarget(ex, last, posToday) {
+  if (!last) return null;
+  const sets = setsOf(ex);
+  const add = ex.unit === "sec" ? 5 : 1;   // בשניות מוסיפים 5, בחזרות 1
+  const lastReps = [];
+  for (let s = 0; s < sets; s++) lastReps.push(last.reps[s] || 0);
+  const lastDiffs = diffsOf(last, sets);
+  const best = Math.max(...lastReps);
+
+  // היום התרגיל מגיע מאוחר יותר באימון (3 מקומות ומעלה) - כבר עייפים
+  const later = !!(posToday && last.pos && posToday - last.pos >= 3);
+  const earlier = !!(posToday && last.pos && last.pos - posToday >= 3);
+
+  // הגעת למקסימום בכל הסטים (ולא הכול היה על 10) - עולים במשקל
+  if (ex.max && lastReps.every(r => r >= ex.max) && !lastDiffs.every(d => d >= 10)) {
+    return { weight: last.weight + ex.step, reps: lastReps.map(() => ex.min || "מקס׳"), up: ex.step > 0 };
+  }
+
+  // כל סט לפי הקושי שלו: קל (6 ומטה) +2, בינוני +1, קשה מאוד (10) - אותו דבר
+  let allSame = true;
+  const reps = lastReps.map((r, s) => {
+    const base = r || best;
+    const d = lastDiffs[s];
+    let plus = add;
+    if (later || d >= 10) plus = 0;
+    else if (d && d <= 6) plus = add * 2;
+    if (plus > 0) allSame = false;
+    const next = base + plus;
+    return ex.max ? Math.min(next, ex.max) : next;
   });
-});
 
-// ===== חלונית יום =====
-let selectedDate = null;       // היום שנפתח
-let selectedJob = 'security';  // העבודה שנבחרה בחלונית
-let editingId = null;          // אם עורכים משמרת – המספר שלה, אחרת null
+  return { weight: last.weight, reps: reps, later: later, earlier: earlier, same: allSame && !later };
+}
 
-const specialToggle = document.getElementById('special-toggle');
-const specialBox = document.getElementById('special-box');
-const specialPct = document.getElementById('special-pct');
-const specialHours = document.getElementById('special-hours');
-const specialMoney = document.getElementById('special-money');
-const saveBtn = document.getElementById('save-shift');
-const cancelEditBtn = document.getElementById('cancel-edit');
-const formTitle = document.getElementById('form-title');
-const holidayNote = document.getElementById('holiday-note');
-
-function openDay(date) {
-  selectedDate = dateKey(date);
-  const holiday = getHoliday(date);
-  modalTitle.textContent =
-    date.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }) +
-    (holiday ? ' · ' + holiday : '');
-
-  // תזכורת בחג (לא בחנוכה ופורים)
-  if (holiday && holiday !== 'חנוכה' && holiday !== 'פורים') {
-    holidayNote.textContent = `🇮🇱 ${holiday} – אם יש תעריף חג, סמן "תעריף מיוחד"`;
-    holidayNote.style.display = 'block';
-  } else {
-    holidayNote.style.display = 'none';
+function recommendation(ex, last, posToday) {
+  if (!last) {
+    if (ex.min) return "🎯 פעם ראשונה: התחל ב-" + ex.min + " " + unitOf(ex) + " בכל סט";
+    return "🎯 פעם ראשונה: כמה שיותר " + unitOf(ex) + " בכל סט";
   }
+  const t = nextTarget(ex, last, posToday);
+  const w = t.weight > 0 ? t.weight + " ק״ג × " : "";
+  const u = ex.unit === "sec" ? " שנ׳" : "";
+  const diffs = diffsOf(last, setsOf(ex)).filter(d => d);
 
-  resetForm();
-  renderDayShifts();
-  modal.classList.add('show');
+  let text = "📋 פעם קודמת (" + last.date +
+             (last.pos ? ", תרגיל #" + last.pos : "") + (last.superset ? " 🔗" : "") + "): " +
+             logText(last) + u + (diffs.length ? " · קושי " + diffs.join("/") : "");
+  if (last.note) text += "<br>📝 " + last.note;
+  text += "<br><b>🎯 היום: " + w + t.reps.join(" / ") + u + "</b>";
+  if (t.up) text += " 🔥 עולים במשקל!";
+  if (t.later) text += "<br>🕐 היום התרגיל מאוחר יותר באימון (#" + posToday + " במקום #" + last.pos + ") – מספיק לשמור על אותו דבר";
+  else if (t.earlier) text += "<br>⚡ היום התרגיל מוקדם יותר באימון – הזדמנות לשבור שיא";
+  if (t.same) text += " (היה קשה – חוזרים על אותו דבר)";
+  return text;
 }
 
-function closeModal() {
-  modal.classList.remove('show');
+// השיא בתרגיל
+function recordText(name, ex) {
+  const logs = getLogs(name);
+  if (!logs.length) return "";
+  if (ex.unit === "sec") {
+    let best = logs[0];
+    logs.forEach(l => { if (Math.max(...l.reps) > Math.max(...best.reps)) best = l; });
+    return "🏆 שיא: " + Math.max(...best.reps) + " שנ׳" + (best.weight > 0 ? " עם " + best.weight + " ק״ג" : "");
+  }
+  const maxW = Math.max(...logs.map(l => l.weight));
+  if (maxW > 0) return "🏆 שיא: " + maxW + " ק״ג";
+  return "🏆 שיא: " + Math.max(...logs.map(l => Math.max(...l.reps))) + " חזרות בסט";
 }
 
-// מחזיר את הטופס למצב "הוספה"
-function resetForm() {
-  editingId = null;
-  setJobChoice('security');
-  fillShiftTypes();
-  specialToggle.checked = false;
-  specialPct.value = '';
-  specialHours.value = '';
-  specialMoney.value = '';
-  specialBox.style.display = 'none';
-  formTitle.textContent = 'הוספת משמרת';
-  saveBtn.textContent = '➕ הוסף משמרת';
-  cancelEditBtn.style.display = 'none';
+function targetText(ex) {
+  const sets = setsOf(ex) === 1 ? "סט אחד" : setsOf(ex) + " סטים";
+  let t;
+  if (!ex.max) t = sets + " × מקסימום " + unitOf(ex);
+  else if (!ex.min) t = sets + " × מקסימום (יעד " + ex.max + ")";
+  else if (ex.min === ex.max) t = sets + " × " + ex.max + " " + unitOf(ex);
+  else t = sets + " × " + ex.min + "–" + ex.max + " " + unitOf(ex);
+  return t + (ex.note ? " · " + ex.note : "");
 }
 
-// מסמן איזו עבודה נבחרה בחלונית
-function setJobChoice(job) {
-  selectedJob = job;
-  document.querySelectorAll('.choice').forEach(b => {
-    b.classList.toggle('active', b.dataset.job === job);
-  });
+function suggestedWeight(ex, last, posToday) {
+  if (!last) return ex.start || "";
+  return nextTarget(ex, last, posToday).weight;
 }
 
-// רשימת המשמרות שכבר קיימות ביום
-function renderDayShifts() {
-  const list = shifts.filter(s => s.date === selectedDate);
-  dayShiftsEl.innerHTML = list.length ? '' : '<p class="empty-text">אין משמרות ביום הזה</p>';
+// ===== 6. הצגת התרגילים של אימון =====
+// האימון של היום: אם שינית משהו היום (החלפה/הסרה/הוספה) - הרשימה ששונתה,
+// אחרת - התוכנית הרגילה. כל פריט: name = מה שעושים, orig = מה שהיה בתוכנית
+function getTodayList(letter) {
+  const data = loadData();
+  const s = data.session;
+  if (s && s.date === todayHe() && s.lists && s.lists[letter]) return s.lists[letter];
+  return (getProgram()[letter] || []).map(n => ({ name: n, orig: n }));
+}
 
-  list.forEach(s => {
-    const row = document.createElement('div');
-    row.className = 'shift-row ' + s.job;
-    if (s.id === editingId) row.classList.add('editing');
+// שמירת השינויים של היום (מחר האימון חוזר לתוכנית הרגילה)
+function saveTodayList(letter, list) {
+  const data = loadData();
+  if (!data.session || data.session.date !== todayHe()) data.session = { date: todayHe(), lists: {} };
+  data.session.lists[letter] = list;
+  saveData(data);
+  renderWorkout(letter);
+}
 
-    const r = calcShift(s);
-    const isAbsence = ABSENCE_TYPES.includes(s.type);
+function isTodayChanged(letter) {
+  const data = loadData();
+  const s = data.session;
+  return !!(s && s.date === todayHe() && s.lists && s.lists[letter]);
+}
 
-    // בחופשה ומחלה מציגים את מספר היום במקום שעות
-    let when = `<span dir="ltr">${s.start}–${s.end}</span>`;
-    if (s.type === 'vacation') when = 'יום חופשה';
-    if (s.type === 'sick') when = `יום ${s.sickDay} למחלה`;
+// איזה תרגיל עושים בפועל במקום הזה
+function slotName(letter, i) {
+  return getTodayList(letter)[i].name;
+}
 
-    row.innerHTML = `
-      <div class="shift-info">
-        <span>${s.job === 'security' ? '🛡️' : '📋'} ${s.special ? '⭐ ' : ''}${s.name} · ${when}</span>
-        <span class="shift-details">${rateDetails(r)}</span>
-      </div>
-      <span class="shift-pay">${formatMoney(r.total)}</span>
-      ${isAbsence ? '' : '<button class="edit-btn">✏️</button>'}
-      <button class="delete-btn">🗑️</button>
-    `;
+// ההגדרות של התרגיל. בהחלפה - מספר הסטים נשאר של התרגיל המקורי (שומר על הנפח)
+function slotSettings(letter, i) {
+  const exList = getExercises();
+  const item = getTodayList(letter)[i];
+  const original = exList[item.orig] || {};
+  const actual = exList[item.name] || { min: null, max: null, step: 2 };
+  return Object.assign({}, actual, { sets: setsOf(original) });
+}
 
-    if (!isAbsence) {
-      row.querySelector('.edit-btn').addEventListener('click', () => startEdit(s));
-    }
+// 🔄 חלופות: אותה קבוצת שרירים, מהאימונים האחרים, ושעוד לא נמצאות באימון של היום
+function swapOptions(letter, i) {
+  const program = getProgram();
+  const exList = getExercises();
+  const list = getTodayList(letter);
+  const group = (exList[list[i].orig] || {}).group;
+  if (!group) return [];
 
-    row.querySelector('.delete-btn').addEventListener('click', () => {
-      shifts = shifts.filter(x => x.id !== s.id);
-      if (editingId === s.id) resetForm();
-      saveShifts();
-      renderDayShifts();
-      renderCalendar();
+  const used = list.map(x => x.name);
+  const options = [];
+  Object.keys(program).forEach(k => {
+    if (k === letter) return;
+    program[k].forEach(n => {
+      const sameGroup = (exList[n] || {}).group === group;
+      if (sameGroup && !used.includes(n) && !options.includes(n)) options.push(n);
     });
-
-    dayShiftsEl.appendChild(row);
   });
+  return options;
 }
 
-// ממלא את הטופס בנתונים של משמרת קיימת
-function startEdit(s) {
-  editingId = s.id;
-  setJobChoice(s.job);
-  fillShiftTypes();
-  typeSelect.value = s.type;
-  startInput.value = s.start;
-  endInput.value = s.end;
-
-  specialToggle.checked = !!s.special;
-  specialBox.style.display = s.special ? 'block' : 'none';
-  specialPct.value = s.special?.pct || '';
-  specialHours.value = s.special?.extraHours || '';
-  specialMoney.value = s.special?.extraMoney || '';
-
-  formTitle.textContent = 'עריכת משמרת';
-  saveBtn.textContent = '💾 שמור שינויים';
-  cancelEditBtn.style.display = 'block';
-  renderDayShifts();
-  formTitle.scrollIntoView({ behavior: 'smooth' });
+function toggleSwapList(i) {
+  document.getElementById("swap" + i).classList.toggle("show");
 }
 
-// ממלא את רשימת סוגי המשמרות לפי העבודה
-function fillShiftTypes() {
-  typeSelect.innerHTML = '';
-  SHIFT_TYPES[selectedJob].forEach(t => {
-    const opt = document.createElement('option');
-    opt.value = t.id;
-    opt.textContent = t.name;
-    typeSelect.appendChild(opt);
-  });
-  applyShiftType();
+// בחירת חלופה (index = -1 חוזר לתרגיל המקורי)
+function pickSwap(letter, i, index) {
+  const list = getTodayList(letter);
+  list[i].name = index < 0 ? list[i].orig : swapOptions(letter, i)[index];
+  saveTodayList(letter, list);
 }
 
-// ממלא שעות התחלה וסיום לפי סוג המשמרת
-// בחופשה ומחלה: מסתיר את השעות ומציג טווח תאריכים
-function applyShiftType() {
-  const type = SHIFT_TYPES[selectedJob].find(t => t.id === typeSelect.value);
-  const isAbsence = ABSENCE_TYPES.includes(type.id);
-
-  timeRow.style.display = isAbsence ? 'none' : 'flex';
-  rangeRow.style.display = isAbsence ? 'flex' : 'none';
-
-  if (isAbsence) {
-    rangeFrom.value = selectedDate;
-    rangeTo.value = selectedDate;
-  } else {
-    startInput.value = type.start;
-    endInput.value = type.end;
-  }
+// ➖ הסרת תרגיל מהאימון של היום
+function removeFromToday(letter, i) {
+  const list = getTodayList(letter);
+  if (!confirm("להסיר את " + list[i].name + " מהאימון של היום?")) return;
+  list.splice(i, 1);
+  saveTodayList(letter, list);
 }
 
-// מוסיף יום חופשה / מחלה לכל יום בטווח (בלי שישי ושבת)
-function addAbsence(type, from, to) {
-  if (!from || !to || to < from) {
-    alert('בדוק את טווח התאריכים');
-    return false;
-  }
-
-  const [fy, fm, fd] = from.split('-').map(Number);
-  const [ty, tm, td] = to.split('-').map(Number);
-  let day = new Date(fy, fm - 1, fd);
-  const last = new Date(ty, tm - 1, td);
-
-  let count = 0;       // מספר היום בהיעדרות (בשביל חישוב המחלה)
-  let id = Date.now();
-
-  while (day <= last) {
-    const weekday = day.getDay();
-    if (weekday !== 5 && weekday !== 6) { // שישי ושבת לא נספרים
-      count++;
-      shifts.push({
-        id: id++,
-        date: dateKey(day),
-        job: 'security',
-        type: type.id,
-        name: type.name,
-        short: type.short,
-        start: '',
-        end: '',
-        special: null,
-        sickDay: type.id === 'sick' ? count : null
-      });
-    }
-    day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
-  }
-  return true;
+// ➕ הוספת תרגיל מהמאגר שלה לאימון של היום
+function addToToday(letter) {
+  const name = document.getElementById("addExSelect").value;
+  if (!name) return;
+  const list = getTodayList(letter);
+  list.push({ name: name, orig: name });
+  saveTodayList(letter, list);
 }
 
-typeSelect.addEventListener('change', applyShiftType);
+// ↩️ חזרה לאימון הרגיל
+function resetToday(letter) {
+  const data = loadData();
+  if (data.session && data.session.lists) delete data.session.lists[letter];
+  saveData(data);
+  renderWorkout(letter);
+}
 
-// בחירת עבודה בתוך החלונית
-document.querySelectorAll('.choice').forEach(btn => {
-  btn.addEventListener('click', () => {
-    setJobChoice(btn.dataset.job);
-    fillShiftTypes();
-  });
-});
+// ----- סופר-סט 🔗 -----
+// קבוע: data.links = { A: ["לחיצת כתף"] } = התרגיל מחובר לתרגיל שאחריו
+// להיום בלבד: data.todayLinks = { date, map: { A: { "לחיצת כתף": true/false } } }
+function getLinks() {
+  return loadData().links || {};
+}
 
-// פתיחה וסגירה של "תעריף מיוחד"
-specialToggle.addEventListener('change', () => {
-  specialBox.style.display = specialToggle.checked ? 'block' : 'none';
-});
+function isLinked(letter, i) {
+  const list = getTodayList(letter);
+  if (i >= list.length - 1) return false;
+  const data = loadData();
+  const t = data.todayLinks;
+  const name = list[i].name;
+  if (t && t.date === todayHe() && t.map[letter] && name in t.map[letter]) return t.map[letter][name];
+  return (getLinks()[letter] || []).includes(list[i].orig);
+}
 
-// כפתור שמירה (הוספה או עריכה)
-saveBtn.addEventListener('click', () => {
-  const type = SHIFT_TYPES[selectedJob].find(t => t.id === typeSelect.value);
+// חיבור/ניתוק להיום בלבד
+function toggleTodayLink(letter, i) {
+  const data = loadData();
+  if (!data.todayLinks || data.todayLinks.date !== todayHe()) data.todayLinks = { date: todayHe(), map: {} };
+  if (!data.todayLinks.map[letter]) data.todayLinks.map[letter] = {};
+  const now = isLinked(letter, i);
+  data.todayLinks.map[letter][getTodayList(letter)[i].name] = !now;
+  saveData(data);
+  renderWorkout(letter);
+}
 
-  // חופשה / מחלה: מוסיפים טווח ימים
-  if (ABSENCE_TYPES.includes(type.id)) {
-    if (!addAbsence(type, rangeFrom.value, rangeTo.value)) return;
-    saveShifts();
-    resetForm();
-    renderDayShifts();
-    renderCalendar();
+// ----- סטופר לתרגילים בזמן (פלנק) -----
+let sw = null;
+
+function toggleStopwatch(i, best) {
+  if (sw && sw.i === i) {
+    stopStopwatch();
     return;
   }
+  if (sw) stopStopwatch();
+  unlockAudio();
+  sw = { i: i, start: Date.now(), best: best || 0, beeped: false };
+  document.getElementById("swBtn" + i).textContent = "⏹️ עצור";
+  sw.interval = setInterval(() => {
+    const sec = Math.floor((Date.now() - sw.start) / 1000);
+    if (sw.best && sec > sw.best && !sw.beeped) {
+      sw.beeped = true;
+      beep();   // צפצוף כשעוברים את השיא
+    }
+    document.getElementById("sw" + i).textContent = timeText(sec) + (sw.beeped ? " 🏆" : "");
+  }, 200);
+}
 
-  const data = {
-    job: selectedJob,
-    type: type.id,
-    name: type.name,
-    short: type.short,
-    start: startInput.value,
-    end: endInput.value,
-    special: specialToggle.checked
-      ? {
-          pct: Number(specialPct.value) || 0,
-          extraHours: Number(specialHours.value) || 0,
-          extraMoney: Number(specialMoney.value) || 0
-        }
-      : null
-  };
+function stopStopwatch() {
+  if (!sw) return;
+  const i = sw.i;
+  const sec = Math.floor((Date.now() - sw.start) / 1000);
+  clearInterval(sw.interval);
+  sw = null;
+  // הזמן נכנס לסט הראשון שעוד ריק
+  for (let s = 0; ; s++) {
+    const input = document.getElementById("r" + i + "-" + s);
+    if (!input) break;
+    if (!input.value) {
+      input.value = sec;
+      break;
+    }
+  }
+  const btn = document.getElementById("swBtn" + i);
+  if (btn) btn.textContent = "⏱️ התחל";
+}
 
-  if (editingId) {
-    // עריכה: מעדכנים את המשמרת הקיימת
-    const shift = shifts.find(s => s.id === editingId);
-    Object.assign(shift, data);
-    shift.sent = false; // השתנתה – צריך לשלוח שוב ליומן
-  } else {
-    // הוספה: משמרת חדשה
-    shifts.push({ id: Date.now(), date: selectedDate, ...data });
+// ----- הערות לאימון -----
+function noteKey(letter) {
+  return todayHe() + " · אימון " + letter;
+}
+
+function saveWorkoutNote(letter) {
+  const data = loadData();
+  if (!data.workoutNotes) data.workoutNotes = {};
+  const text = document.getElementById("workoutNote").value.trim();
+  if (text) data.workoutNotes[noteKey(letter)] = text;
+  else delete data.workoutNotes[noteKey(letter)];
+  saveData(data);
+  document.getElementById("workoutNoteMsg").textContent = "✅ ההערה נשמרה";
+}
+
+function renderWorkout(letter) {
+  if (sw) {
+    clearInterval(sw.interval);
+    sw = null;
+  }
+  const list = document.getElementById("exerciseList");
+  list.innerHTML = "";
+  const flex = FLEX_USERS.includes(USER);
+  const supersets = SUPERSET_USERS.includes(USER);
+  const today = getTodayList(letter);
+
+  // סיכום הנפח של היום
+  let totalSets = 0;
+  today.forEach((x, i) => totalSets += setsOf(slotSettings(letter, i)));
+  const planned = (getProgram()[letter] || []).reduce((sum, n) => sum + setsOf(getExercises()[n] || {}), 0);
+  const summary = document.createElement("div");
+  summary.className = "result-box volume-box";
+  summary.innerHTML = (hasStats() ? sessionHtml(letter) : "") +
+    `<p>📊 היום: <b>${today.length} תרגילים · ${totalSets} סטים</b>` +
+    (totalSets !== planned ? ` <span class="target">(בתוכנית: ${planned})</span>` : "") + "</p>";
+  list.appendChild(summary);
+
+  today.forEach((item, i) => {
+    const name = item.name;
+    const ex = slotSettings(letter, i);
+    const pos = i + 1;                      // המקום של התרגיל באימון של היום
+    const last = getLastLog(name);
+    const todayLog = getTodayLog(name);    // אם כבר שמרת היום - הנתונים חוזרים לשדות
+    const t = nextTarget(ex, last, pos);    // היעד להיום
+    const swapped = name !== item.orig;
+    const inSuperset = supersets && (isLinked(letter, i) || (i > 0 && isLinked(letter, i - 1)));
+
+    // 🔄 החלפה ו-➖ הסרה (אימון גמיש)
+    let swapHtml = "";
+    let buttons = "";
+    if (flex) {
+      const options = swapOptions(letter, i);
+      let chips = options.map((o, k) =>
+        `<button class="chip" onclick="pickSwap('${letter}', ${i}, ${k})">${o}</button>`).join("");
+      if (swapped) chips += `<button class="chip" onclick="pickSwap('${letter}', ${i}, -1)">↩️ חזרה ל${item.orig}</button>`;
+      if (!chips) chips = "<p class='target'>אין חלופה מאותה קבוצת שרירים באימון השני. אפשר להסיר ➖ ולהוסיף תרגיל אחר למטה</p>";
+      swapHtml = `<div class="swap-list chips" id="swap${i}">${chips}</div>`;
+      buttons = `<span>
+        <button class="swap-btn" onclick="toggleSwapList(${i})">🔄 החלף</button>
+        <button class="swap-btn" onclick="removeFromToday('${letter}', ${i})">➖</button>
+      </span>`;
+    }
+
+    // שורת הסטים + שורת קושי לכל סט
+    const startW = todayLog ? todayLog.weight : suggestedWeight(ex, last, pos);
+    let repInputs = `<input type="number" id="w${i}" placeholder="ק״ג" value="${startW}">`;
+    let diffInputs = `<span class="diff-label">קושי</span>`;
+    const todayDiffs = todayLog ? diffsOf(todayLog, setsOf(ex)) : [];
+    for (let s = 0; s < setsOf(ex); s++) {
+      const value = todayLog ? (todayLog.reps[s] || "") : "";
+      const hint = (t && typeof t.reps[s] === "number") ? "יעד " + t.reps[s] : "סט " + (s + 1);
+      repInputs += `<input type="number" id="r${i}-${s}" placeholder="${hint}" value="${value}">`;
+      diffInputs += `<input type="number" id="q${i}-${s}" min="1" max="10" placeholder="1-10" value="${todayDiffs[s] || ""}">`;
+    }
+
+    // סטופר לתרגילים בזמן
+    let stopwatch = "";
+    if (ex.unit === "sec") {
+      const best = getLogs(name).reduce((m, l) => Math.max(m, ...l.reps), 0);
+      stopwatch = `<div class="stopwatch">
+        <b id="sw${i}">0:00</b>
+        <button class="swap-btn" id="swBtn${i}" onclick="toggleStopwatch(${i}, ${best})">⏱️ התחל</button>
+      </div>`;
+    }
+
+    const card = document.createElement("div");
+    card.className = "exercise-card" + (inSuperset ? " in-superset" : "");
+    card.innerHTML = `
+      <div class="ex-head">
+        <h3>${pos}. ${name}</h3>
+        ${buttons}
+      </div>
+      ${swapped ? `<p class="target">🔄 במקום: ${item.orig}</p>` : ""}
+      ${swapHtml}
+      <p class="target">${targetText(ex)}</p>
+      <p class="target">${recordText(name, ex)}</p>
+      ${hasStats() && stuckText(name) ? `<p class="stuck">${stuckText(name)}</p>` : ""}
+      <p class="tip">${recommendation(ex, last, pos)}</p>
+      ${stopwatch}
+      <div class="sets">${repInputs}</div>
+      <div class="sets diffs">${diffInputs}</div>
+      <input type="text" id="n${i}" placeholder="📝 הערה לתרגיל (לא חובה)" value="${todayLog && todayLog.note ? todayLog.note : ""}">
+      <button onclick="saveExercise('${letter}', ${i})">שמור תרגיל</button>
+      <p class="msg" id="m${i}"></p>
+    `;
+    list.appendChild(card);
+
+    // 🔗 חיבור לסופר-סט עם התרגיל הבא
+    if (supersets && i < today.length - 1) {
+      const linked = isLinked(letter, i);
+      const linkBar = document.createElement("button");
+      linkBar.className = "link-bar" + (linked ? " linked" : "");
+      linkBar.textContent = linked ? "🔗 סופר-סט עם התרגיל הבא · לחץ לניתוק" : "🔗 חבר לסופר-סט";
+      linkBar.addEventListener("click", () => toggleTodayLink(letter, i));
+      list.appendChild(linkBar);
+    }
+  });
+
+  // ➕ הוספת תרגיל מהמאגר שלה (מסודר לפי קבוצות שרירים)
+  if (flex) {
+    const exList = getExercises();
+    const used = today.map(x => x.name);
+    const byGroup = {};
+    Object.keys(exList).filter(n => !used.includes(n)).forEach(n => {
+      const g = exList[n].group || "אחר";
+      if (!byGroup[g]) byGroup[g] = [];
+      byGroup[g].push(n);
+    });
+    let options = "<option value=''>בחר תרגיל...</option>";
+    Object.keys(byGroup).forEach(g => {
+      options += `<optgroup label="${g}">` + byGroup[g].map(n => `<option>${n}</option>`).join("") + "</optgroup>";
+    });
+
+    const addBox = document.createElement("div");
+    addBox.className = "exercise-card";
+    addBox.innerHTML = `
+      <h3>➕ הוספת תרגיל לאימון של היום</h3>
+      <select id="addExSelect">${options}</select>
+      <button onclick="addToToday('${letter}')">הוסף</button>
+      ${isTodayChanged(letter) ? `<button class="danger" onclick="resetToday('${letter}')">↩️ חזרה לאימון ${letter} הרגיל</button>` : ""}
+      <p class="target">השינויים הם רק להיום. בפעם הבאה האימון חוזר לתוכנית.</p>
+    `;
+    list.appendChild(addBox);
   }
 
-  saveShifts();
-  resetForm();
-  renderDayShifts();
-  renderCalendar();
-});
-
-cancelEditBtn.addEventListener('click', () => {
-  resetForm();
-  renderDayShifts();
-});
-
-// סגירת החלונית
-document.getElementById('close-modal').addEventListener('click', closeModal);
-modal.addEventListener('click', (e) => {
-  if (e.target === modal) closeModal(); // לחיצה על הרקע הכהה
-});
-
-// ===== הגדרות תלוש =====
-const JOB_NAMES = { security: '🛡️ אבטחה', appraisal: '📋 שמאות' };
-
-// ערכים התחלתיים (תעדכן אותם מהתלוש דרך הכפתור ⚙️)
-// (לפי התלושים של נובמבר 2026)
-const DEFAULT_SLIPS = {
-  security: {
-    taxMode: 'brackets', creditPoints: 3.25, creditPointValue: 242, fixedTaxPct: 0,
-    blMode: 'normal', travelPerDay: 22.6,
-    pensionPct: 7, hishtalmutPct: 2, pensionBase: 'all',
-    others: [{ name: 'דמי טיפול', amount: 52 }]
-  },
-  appraisal: {
-    taxMode: 'fixed', creditPoints: 0, creditPointValue: 242, fixedTaxPct: 11,
-    blMode: 'full', travelPerDay: 16,
-    pensionPct: 6, hishtalmutPct: 0, pensionBase: 'base',
-    others: []
-  }
-};
-
-let slips = DEFAULT_SLIPS;
-try {
-  slips = JSON.parse(localStorage.getItem('slips-v2')) || DEFAULT_SLIPS;
-} catch (e) {
-  slips = DEFAULT_SLIPS;
-}
-
-function saveSlips() {
-  try {
-    localStorage.setItem('slips-v2', JSON.stringify(slips));
-  } catch (e) {
-    alert('לא הצלחתי לשמור את הגדרות התלוש');
-  }
-}
-
-const slipModal = document.getElementById('slip-modal');
-const slipTitle = document.getElementById('slip-title');
-const slipTaxMode = document.getElementById('slip-tax-mode');
-const slipBrackets = document.getElementById('slip-brackets');
-const slipFixed = document.getElementById('slip-fixed');
-const slipPoints = document.getElementById('slip-points');
-const slipPointValue = document.getElementById('slip-point-value');
-const slipFixedPct = document.getElementById('slip-fixed-pct');
-const slipPension = document.getElementById('slip-pension');
-const slipHishtalmut = document.getElementById('slip-hishtalmut');
-const slipPensionBase = document.getElementById('slip-pension-base');
-const slipBlMode = document.getElementById('slip-bl-mode');
-const slipTravel = document.getElementById('slip-travel');
-const slipOthers = document.getElementById('slip-others');
-let slipJob = null; // איזו עבודה פתוחה בחלונית
-
-// פותח את חלונית התלוש וממלא את הערכים השמורים
-function openSlip(job) {
-  slipJob = job;
-  const s = slips[job];
-  slipTitle.textContent = '⚙️ הגדרות תלוש – ' + JOB_NAMES[job];
-  slipTaxMode.value = s.taxMode;
-  slipPoints.value = s.creditPoints || '';
-  slipPointValue.value = s.creditPointValue || '';
-  slipFixedPct.value = s.fixedTaxPct || '';
-  slipPension.value = s.pensionPct || '';
-  slipHishtalmut.value = s.hishtalmutPct || '';
-  slipPensionBase.value = s.pensionBase;
-  slipBlMode.value = s.blMode || 'normal';
-  slipTravel.value = s.travelPerDay || '';
-
-  slipOthers.innerHTML = '';
-  s.others.forEach(o => addOtherRow(o.name, o.amount));
-
-  updateTaxMode();
-  slipModal.classList.add('show');
-}
-
-// מציג את השדות המתאימים לסוג המס
-function updateTaxMode() {
-  slipBrackets.style.display = slipTaxMode.value === 'brackets' ? 'block' : 'none';
-  slipFixed.style.display = slipTaxMode.value === 'fixed' ? 'block' : 'none';
-}
-slipTaxMode.addEventListener('change', updateTaxMode);
-
-// שורה של ניכוי נוסף (שם + סכום)
-function addOtherRow(name = '', amount = '') {
-  const row = document.createElement('div');
-  row.className = 'other-row';
-  row.innerHTML = `
-    <input type="text" class="other-name" placeholder="שם, למשל ועד עובדים">
-    <input type="number" class="other-amount" placeholder="₪" step="any" min="0" inputmode="decimal">
-    <button class="delete-btn">🗑️</button>
+  // 📝 הערות לאימון של היום
+  const notes = loadData().workoutNotes || {};
+  const noteBox = document.createElement("div");
+  noteBox.className = "exercise-card";
+  noteBox.innerHTML = `
+    <h3>📝 הערות לאימון</h3>
+    <textarea id="workoutNote" rows="3" placeholder="למשל: ישנתי רע, התחלתי מתח בסוף, חדר כושר עמוס...">${notes[noteKey(letter)] || ""}</textarea>
+    <button onclick="saveWorkoutNote('${letter}')">שמור הערה</button>
+    <p class="msg" id="workoutNoteMsg"></p>
   `;
-  row.querySelector('.other-name').value = name;
-  row.querySelector('.other-amount').value = amount;
-  row.querySelector('.delete-btn').addEventListener('click', () => row.remove());
-  slipOthers.appendChild(row);
+  list.appendChild(noteBox);
 }
-document.getElementById('add-other').addEventListener('click', () => addOtherRow());
 
-// שמירה
-document.getElementById('save-slip').addEventListener('click', () => {
-  const others = [...slipOthers.querySelectorAll('.other-row')]
-    .map(r => ({
-      name: r.querySelector('.other-name').value,
-      amount: Number(r.querySelector('.other-amount').value) || 0
-    }))
-    .filter(o => o.name || o.amount);
+// ===== 7. שמירת תרגיל =====
+// שמירת רישום אחד. אם כבר שמרת את התרגיל היום - הרישום מתעדכן (לא נוצרת שורה חדשה)
+// diffs = קושי לכל סט, extra = { note, superset, noRest }
+function addLog(name, weight, reps, diffs, extra) {
+  extra = extra || {};
+  if (typeof diffs === "number") diffs = diffs ? [diffs] : [];   // אימון חופשי: קושי אחד
+  const data = loadData();
+  if (!data.logs[name]) data.logs[name] = [];
+  const logs = data.logs[name];
+  const today = todayHe();
+  const existing = (logs.length && logs[logs.length - 1].date === today) ? logs[logs.length - 1] : null;
 
-  slips[slipJob] = {
-    taxMode: slipTaxMode.value,
-    creditPoints: Number(slipPoints.value) || 0,
-    creditPointValue: Number(slipPointValue.value) || TAX.creditPointValue,
-    fixedTaxPct: Number(slipFixedPct.value) || 0,
-    pensionPct: Number(slipPension.value) || 0,
-    hishtalmutPct: Number(slipHishtalmut.value) || 0,
-    pensionBase: slipPensionBase.value,
-    blMode: slipBlMode.value,
-    travelPerDay: Number(slipTravel.value) || 0,
-    others: others
-  };
-
-  saveSlips();
-  slipModal.classList.remove('show');
-  renderSummary();
-});
-
-// סגירה
-document.getElementById('close-slip').addEventListener('click', () => slipModal.classList.remove('show'));
-slipModal.addEventListener('click', (e) => {
-  if (e.target === slipModal) slipModal.classList.remove('show');
-});
-
-// ===== סיכום חודשי =====
-function renderSummary() {
-  const summaryEl = document.getElementById('month-summary');
-  const year = currentDate.getFullYear();
-  const month = String(currentDate.getMonth() + 1).padStart(2, '0');
-  const monthShifts = shifts.filter(s => s.date.startsWith(`${year}-${month}`));
-
-  const jobs = currentJob === 'all' ? ['security', 'appraisal'] : [currentJob];
-  let grandTotal = 0;
-  let grandNet = 0;
-  let html = '';
-
-  jobs.forEach(job => {
-    const list = monthShifts.filter(s => s.job === job);
-    if (list.length === 0) return; // אין משמרות בעבודה הזו החודש
-
-    // מחברים את כל המשמרות
-    const byRate = {};
-    let hours = 0, pay = 0, meal = 0, extra = 0, basePay = 0;
-    list.forEach(s => {
-      const r = calcShift(s);
-      hours += r.hours;
-      basePay += r.hours * SETTINGS[job].rate;
-      pay += r.pay;
-      meal += r.meal;
-      extra += r.extra;
-      for (const pct in r.byRate) byRate[pct] = (byRate[pct] || 0) + r.byRate[pct];
-    });
-
-    const workCount = list.filter(s => !ABSENCE_TYPES.includes(s.type)).length;
-    const vacationDays = list.filter(s => s.type === 'vacation').length;
-    const sickDays = list.filter(s => s.type === 'sick').length;
-
-    const slip = slips[job];
-
-    // נסיעות: מספר ימי העבודה (בלי חופשה ומחלה) × סכום ליום
-    const workDays = new Set(list.filter(s => !ABSENCE_TYPES.includes(s.type)).map(s => s.date)).size;
-    const travel = workDays * (slip.travelPerDay || 0);
-
-    const fixed = SETTINGS[job].fixedHours * SETTINGS[job].rate;
-    const total = pay + meal + extra + fixed + travel;
-    grandTotal += total;
-
-    // נטו
-    const n = calcNet(total, slip.pensionBase === 'base' ? basePay : total, slip);
-    grandNet += n.net;
-
-    // שורת ניכוי (עם מינוס)
-    const minus = (label, value) =>
-      value ? `<div class="summary-row sub"><span>${label}</span><span dir="ltr">−${formatMoney(value)}</span></div>` : '';
-
-    const deductions =
-      minus('מס הכנסה', n.tax) +
-      minus('ביטוח לאומי', n.bl) +
-      minus('מס בריאות', n.health) +
-      minus('פנסיה', n.pension) +
-      minus('קרן השתלמות', n.hishtalmut) +
-      slip.others.map(o => minus(o.name || 'ניכוי', o.amount)).join('');
-
-    const rateRows = Object.keys(byRate)
-      .sort((a, b) => a - b)
-      .map(pct => `<div class="summary-row sub"><span>${pct}%</span><span>${+byRate[pct].toFixed(2)} ש׳</span></div>`)
-      .join('');
-
-    html += `
-      <div class="summary-card ${job}">
-        <h3>${JOB_NAMES[job]}</h3>
-        <div class="summary-row"><span>משמרות</span><span>${workCount}</span></div>
-        ${vacationDays ? `<div class="summary-row"><span>🏖️ ימי חופשה</span><span>${vacationDays}</span></div>` : ''}
-        ${sickDays ? `<div class="summary-row"><span>🤒 ימי מחלה</span><span>${sickDays}</span></div>` : ''}
-        <div class="summary-row"><span>סה״כ שעות</span><span>${+hours.toFixed(2)}</span></div>
-        ${rateRows}
-        <div class="summary-row"><span>שכר שעות</span><span>${formatMoney(pay)}</span></div>
-        ${meal ? `<div class="summary-row"><span>כלכלה</span><span>${formatMoney(meal)}</span></div>` : ''}
-        ${extra ? `<div class="summary-row"><span>תוספות מיוחדות</span><span>${formatMoney(extra)}</span></div>` : ''}
-        ${fixed ? `<div class="summary-row"><span>תוספת קבועה</span><span>${formatMoney(fixed)}</span></div>` : ''}
-        ${travel ? `<div class="summary-row"><span>נסיעות (${workDays} ימים)</span><span>${formatMoney(travel)}</span></div>` : ''}
-        <div class="summary-row total"><span>ברוטו</span><span>${formatMoney(total)}</span></div>
-        ${deductions}
-        <div class="summary-row net"><span>נטו (הערכה)</span><span>${formatMoney(n.net)}</span></div>
-        <button class="slip-btn" data-job="${job}">⚙️ הגדרות תלוש</button>
-      </div>
-    `;
-  });
-
-  // סה"כ משתי העבודות
-  if (jobs.length > 1 && html) {
-    html += `
-      <div class="summary-card grand">
-        <div class="summary-row total"><span>💰 סה״כ ברוטו החודש</span><span>${formatMoney(grandTotal)}</span></div>
-        <div class="summary-row net"><span>💵 סה״כ נטו החודש</span><span>${formatMoney(grandNet)}</span></div>
-      </div>
-    `;
+  // המקום של התרגיל באימון: כמה תרגילים אחרים כבר נשמרו היום + 1
+  let pos = existing && existing.pos;
+  if (!pos) {
+    pos = Object.keys(data.logs).filter(n => n !== name && data.logs[n].some(l => l.date === today)).length + 1;
   }
 
-  summaryEl.innerHTML = html || '<p class="empty-text">אין משמרות בחודש הזה</p>';
+  const entry = {
+    date: today,
+    time: Date.now(),
+    weight: weight,
+    reps: reps,
+    diffs: diffs,
+    difficulty: diffs.length ? Math.max(...diffs) : 0,
+    pos: pos,
+    note: extra.note || "",
+    superset: !!extra.superset
+  };
 
-  // כפתורי ⚙️ הגדרות תלוש
-  summaryEl.querySelectorAll('.slip-btn').forEach(btn => {
-    btn.addEventListener('click', () => openSlip(btn.dataset.job));
+  if (existing) {
+    logs[logs.length - 1] = entry;   // מעדכנים את הרישום של היום
+  } else {
+    logs.push(entry);                // יום חדש - רישום חדש
+  }
+  saveData(data);
+  if (!extra.noRest) startRest(getRestSeconds());   // טיימר מנוחה (לא באמצע סופר-סט)
+}
+
+// ניקוי: אם יש כמה רישומים באותו יום - נשאר רק האחרון
+function cleanDuplicates() {
+  Object.keys(USERS).forEach(u => {
+    const key = "fitness_" + u;
+    const data = JSON.parse(localStorage.getItem(key));
+    if (!data || !data.logs) return;
+    Object.keys(data.logs).forEach(name => {
+      const byDate = {};
+      data.logs[name].forEach(l => byDate[l.date] = l);
+      data.logs[name] = Object.values(byDate);
+    });
+    localStorage.setItem(key, JSON.stringify(data));
   });
 }
 
-// ===== שליחה ליומן של האייפון =====
+function saveExercise(letter, i) {
+  const name = slotName(letter, i);
+  const ex = slotSettings(letter, i);
+  const weight = Number(document.getElementById("w" + i).value) || 0;
+  const reps = [];
+  const diffs = [];
+  for (let s = 0; s < setsOf(ex); s++) {
+    reps.push(Number(document.getElementById("r" + i + "-" + s).value) || 0);
+    diffs.push(Number(document.getElementById("q" + i + "-" + s).value) || 0);
+  }
+  const note = document.getElementById("n" + i).value.trim();
+  const msg = document.getElementById("m" + i);
 
-// "2026-12-10" + "18:00" → "20261210T180000"
-function icsDateTime(dateStr, time, addDays = 0) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const [h, min] = time.split(':').map(Number);
-  const dt = new Date(y, m - 1, d + addDays, h, min);
-  const pad = n => String(n).padStart(2, '0');
-  return `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}T${pad(dt.getHours())}${pad(dt.getMinutes())}00`;
-}
-
-// "2026-12-10" → "20261210" (ליום שלם)
-function icsDate(dateStr, addDays = 0) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const dt = new Date(y, m - 1, d + addDays);
-  const pad = n => String(n).padStart(2, '0');
-  return `${dt.getFullYear()}${pad(dt.getMonth() + 1)}${pad(dt.getDate())}`;
-}
-
-// מוריד קובץ למכשיר
-function downloadFile(content, fileName, type) {
-  const blob = new Blob([content], { type: type });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-document.getElementById('export-ics').addEventListener('click', () => {
-  // רק משמרות שעוד לא נשלחו (לפי העבודה שנבחרה למעלה)
-  const toSend = shifts.filter(s => !s.sent && (currentJob === 'all' || s.job === currentJob));
-
-  if (toSend.length === 0) {
-    alert('אין משמרות חדשות לשליחה – הכול כבר ביומן 👍');
+  if (reps.every(r => r === 0)) {
+    msg.textContent = "⚠️ צריך למלא לפחות סט אחד";
     return;
   }
 
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//finance-app//HE',
-    'CALSCALE:GREGORIAN'
-  ];
+  // סופר-סט: אם התרגיל מחובר לבא אחריו - בלי מנוחה, ישר לתרגיל הבא
+  const supersets = SUPERSET_USERS.includes(USER);
+  const linkedNext = supersets && isLinked(letter, i);
+  const linkedPrev = supersets && i > 0 && isLinked(letter, i - 1);
 
-  toSend.forEach(s => {
-    const title = `${s.job === 'security' ? '🛡️' : '📋'} ${s.name}`;
-    lines.push('BEGIN:VEVENT');
-    lines.push(`UID:${s.id}@finance-app`);
-    lines.push(`DTSTAMP:${icsDateTime(dateKey(new Date()), '00:00')}`);
+  // שיא חדש?
+  const before = getLogs(name).filter(l => l.date !== todayHe());
+  const oldBest = before.reduce((m, l) => Math.max(m, ex.unit === "sec" ? Math.max(...l.reps) : l.weight), 0);
+  const nowBest = ex.unit === "sec" ? Math.max(...reps) : weight;
 
-    if (ABSENCE_TYPES.includes(s.type)) {
-      // חופשה / מחלה – אירוע של יום שלם
-      lines.push(`DTSTART;VALUE=DATE:${icsDate(s.date)}`);
-      lines.push(`DTEND;VALUE=DATE:${icsDate(s.date, 1)}`);
-    } else {
-      // משמרת – אם הסיום קטן מההתחלה, היא נגמרת למחרת
-      const nextDay = s.end <= s.start ? 1 : 0;
-      lines.push(`DTSTART:${icsDateTime(s.date, s.start)}`);
-      lines.push(`DTEND:${icsDateTime(s.date, s.end, nextDay)}`);
-    }
+  addLog(name, weight, reps, diffs, { note: note, superset: linkedNext || linkedPrev, noRest: linkedNext });
+  if (hasStats()) recordSession(letter);
 
-    lines.push(`SUMMARY:${title}`);
-    lines.push('END:VEVENT');
+  let text = linkedNext ? "✅ נשמר – ישר לתרגיל הבא 🔗" : "✅ נשמר!";
+  if (before.length && nowBest > oldBest) text += " 🏆 שיא חדש!";
+  msg.textContent = text;
+}
+
+// ===== 8. מעבר בין הלשוניות =====
+function showTab(id) {
+  currentTab = id;
+  document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+  if (id === "history") renderHistory();
+  if (id === "body") renderBody();
+  if (id === "nutrition") showNutrition();
+    if (id === "nutrition") renderMenu();
+    if (id === "diary") showDiary();
+  document.querySelectorAll(".menu button").forEach(b => {
+    b.classList.toggle("active", b.dataset.tab === id);
+  });
+}
+
+document.querySelectorAll(".menu button").forEach(b => {
+  b.addEventListener("click", () => showTab(b.dataset.tab));
+});
+
+// ===== 9. בחירת אימון (A / B / C ...) =====
+let currentWorkout = null;
+
+function renderPicker() {
+  const box = document.getElementById("workoutPicker");
+  box.innerHTML = "";
+  Object.keys(getProgram()).forEach(letter => {
+    const b = document.createElement("button");
+    b.className = "pick" + (letter === currentWorkout ? " active" : "");
+    b.textContent = "אימון " + letter;
+    b.addEventListener("click", () => {
+      currentWorkout = letter;
+      renderPicker();
+      renderWorkout(letter);
+    });
+    box.appendChild(b);
+  });
+}
+
+// ===== 10. היסטוריה והתקדמות =====
+let historyCharts = [];   // הגרפים שמוצגים כרגע
+
+function score(log) {
+  const total = log.reps.reduce((a, b) => a + b, 0);
+  return log.weight > 0 ? log.weight * total : total;
+}
+
+function logText(log) {
+  return (log.weight > 0 ? log.weight + " ק״ג × " : "") + log.reps.join("/");
+}
+
+// אחוז שינוי בין שני ערכים
+function pct(before, now) {
+  return before > 0 ? Math.round((now - before) / before * 100) : 0;
+}
+function pctText(p) {
+  return (p > 0 ? "+" : "") + p + "%";
+}
+function pctClass(p) {
+  return p > 0 ? "up" : p < 0 ? "down" : "";
+}
+
+// תאריך קצר לגרף (24.11)
+function shortDate(d) {
+  return d.split(".").slice(0, 2).join(".");
+}
+
+function renderHistory() {
+  renderDashboard();
+  const data = loadData();
+  const box = document.getElementById("historyContent");
+  const names = Object.keys(data.logs);
+
+  historyCharts.forEach(c => c.destroy());
+  historyCharts = [];
+
+  if (names.length === 0) {
+    box.innerHTML = "<p class='target'>עוד אין אימונים שמורים</p>";
+    return;
+  }
+
+  const twoWeeksAgo = Date.now() - 14 * 24 * 60 * 60 * 1000;
+  let rows = "";
+  let details = "";
+
+  names.forEach((name, n) => {
+    const logs = data.logs[name];
+    const now = logs[logs.length - 1];
+    const before = logs.filter(l => l.time && l.time <= twoWeeksAgo).pop() || logs[0];
+    const twoWeeks = pct(score(before), score(now));
+
+    rows += `<tr>
+      <td>${name}</td>
+      <td>${logText(before)}</td>
+      <td>${logText(now)}</td>
+      <td class="${pctClass(twoWeeks)}">${pctText(twoWeeks)}</td>
+    </tr>`;
+
+    // אחוזים: מההתחלה ומהפעם הקודמת + שיא
+    const fromStart = pct(score(logs[0]), score(now));
+    const prev = logs.length > 1 ? logs[logs.length - 2] : null;
+    const fromPrev = prev ? pct(score(prev), score(now)) : 0;
+    const maxWeight = Math.max(...logs.map(l => l.weight));
+    const best = maxWeight > 0
+      ? maxWeight + " ק״ג"
+      : Math.max(...logs.map(l => l.reps.reduce((a, b) => a + b, 0))) + " חזרות";
+
+    // כל שורה מקבלת כפתור מחיקה. החדשה ביותר מופיעה למעלה
+    let logRows = "";
+    logs.forEach((l, index) => {
+      const d = (l.diffs && l.diffs.some(x => x)) ? l.diffs.join("/") : (l.difficulty || "-");
+      logRows = `<tr>
+        <td>${l.date}</td>
+        <td>${l.weight}</td>
+        <td>${l.reps.join("/")}</td>
+        <td>${d}</td>
+        <td>${l.pos ? "#" + l.pos : "-"}${l.superset ? " 🔗" : ""}</td>
+        <td><button class="del" onclick="deleteLog('${name}', ${index})">🗑</button></td>
+      </tr>` + (l.note ? `<tr class="note-row"><td colspan="6">📝 ${l.note}</td></tr>` : "") + logRows;
+    });
+
+    details += `<details data-ex="${n}">
+      <summary>${name}</summary>
+      <div class="progress-row">
+        <div class="progress-pill">מההתחלה<b class="${pctClass(fromStart)}">${pctText(fromStart)}</b></div>
+        <div class="progress-pill">מהפעם הקודמת<b class="${pctClass(fromPrev)}">${prev ? pctText(fromPrev) : "-"}</b></div>
+        <div class="progress-pill">שיא<b>${best}</b></div>
+      </div>
+      <canvas class="ex-chart"></canvas>
+      <table>
+        <tr><th>תאריך</th><th>ק״ג</th><th>חזרות</th><th>קושי</th><th>מיקום</th><th></th></tr>
+        ${logRows}
+      </table>
+    </details>`;
   });
 
-  lines.push('END:VCALENDAR');
-  downloadFile(lines.join('\r\n'), 'shifts.ics', 'text/calendar');
+  box.innerHTML = `
+    <h3>סיכום התקדמות</h3>
+    <div class="table-wrap">
+      <table>
+        <tr><th>תרגיל</th><th>לפני שבועיים</th><th>עכשיו</th><th>התקדמות</th></tr>
+        ${rows}
+      </table>
+    </div>
+    <p class="target">* ההתקדמות מחושבת לפי משקל × סך החזרות. אם עוד לא עברו שבועיים, מוצג האימון הראשון.</p>
+    <h3>היסטוריה מלאה</h3>
+    ${details}
+    ${workoutNotesHtml(data)}
+  `;
 
-  // מסמנים שנשלחו, כדי לא לשלוח אותן שוב
-  toSend.forEach(s => (s.sent = true));
-  saveShifts();
+  // הגרף של כל תרגיל נבנה רק כשפותחים אותו
+  box.querySelectorAll("details[data-ex]").forEach(d => {
+    d.addEventListener("toggle", () => {
+      if (d.open && !d.dataset.drawn) {
+        d.dataset.drawn = "1";
+        drawExerciseChart(d.querySelector("canvas"), data.logs[names[d.dataset.ex]]);
+      }
+    });
+  });
+}
+
+// 📝 הערות האימונים (מהחדש לישן)
+function workoutNotesHtml(data) {
+  const notes = data.workoutNotes || {};
+  const keys = Object.keys(notes).reverse();
+  if (!keys.length) return "";
+  return `<details><summary>📝 הערות אימונים</summary>
+    <ul class="notes-list">${keys.map(k => `<li><b>${k}</b><br>${notes[k]}</li>`).join("")}</ul>
+  </details>`;
+}
+
+// גרף התקדמות של תרגיל
+function drawExerciseChart(canvas, logs) {
+  const base = score(logs[0]);
+  const chart = new Chart(canvas, {
+    type: "line",
+    data: {
+      labels: logs.map(l => shortDate(l.date)),
+      datasets: [{
+        data: logs.map(l => score(l)),
+        borderColor: "#f2dec3",
+        backgroundColor: "rgba(242, 222, 195, 0.15)",
+        fill: true,
+        tension: 0.3,
+        pointRadius: 4
+      }]
+    },
+    options: {
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            // בלחיצה על נקודה: משקל × חזרות + אחוז מההתחלה
+            label: ctx => {
+              const l = logs[ctx.dataIndex];
+              return logText(l) + " (" + pctText(pct(base, score(l))) + ")";
+            }
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: "#9ca3af" } },
+        y: { ticks: { color: "#9ca3af" } }
+      }
+    }
+  });
+  historyCharts.push(chart);
+}
+
+// מחיקת רישום של תרגיל
+function deleteLog(name, index) {
+  if (!confirm("למחוק את הרישום הזה?")) return;
+  const data = loadData();
+  data.logs[name].splice(index, 1);
+  if (data.logs[name].length === 0) delete data.logs[name];
+  saveData(data);
+  renderHistory();
+}
+
+// ===== 11. משקל גוף =====
+// התאריך של היום בפורמט שהשדה מבין (2026-11-23)
+function todayISO() {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+}
+
+// תאריך יפה לתצוגה (23/11/2026)
+function niceDate(iso) {
+  return iso.split("-").reverse().join("/");
+}
+
+document.getElementById("bodyDate").value = todayISO();
+
+document.getElementById("saveBody").addEventListener("click", () => {
+  const date = document.getElementById("bodyDate").value;
+  const weight = Number(document.getElementById("bodyWeight").value);
+  const msg = document.getElementById("bodyMsg");
+
+  if (!date || !weight) {
+    msg.textContent = "⚠️ צריך למלא תאריך ומשקל";
+    return;
+  }
+
+  const data = loadData();
+  if (!data.body) data.body = [];
+  data.body = data.body.filter(b => b.date !== date); // שקילה אחת ליום - החדשה מחליפה
+  data.body.push({ date: date, weight: weight });
+  data.body.sort((a, b) => a.date.localeCompare(b.date));
+  saveData(data);
+
+  msg.textContent = "✅ נשמר!";
+  document.getElementById("bodyWeight").value = "";
+  document.getElementById("bodyDate").value = todayISO();
+  renderBody();
 });
 
-// ===== גיבוי ושחזור =====
-document.getElementById('backup-btn').addEventListener('click', () => {
-  const backup = {
-    app: 'finance-app',
-    date: new Date().toISOString(),
-    shifts: shifts,
-    slips: slips,
-    funds: JSON.parse(localStorage.getItem('funds') || 'null'),
-    savingsSettings: JSON.parse(localStorage.getItem('savings-settings') || 'null')
-  };
-  downloadFile(JSON.stringify(backup, null, 2), `backup-${dateKey(new Date())}.json`, 'application/json');
+let bodyChart = null;
+
+function renderBody() {
+  const body = loadData().body || [];
+  const stats = document.getElementById("bodyStats");
+  const list = document.getElementById("bodyHistory");
+
+  if (bodyChart) {
+    bodyChart.destroy();
+    bodyChart = null;
+  }
+
+  if (body.length === 0) {
+    stats.innerHTML = "<p class='target'>עוד אין שקילות</p>";
+    list.innerHTML = "";
+    return;
+  }
+
+  // נתונים וקצב
+  const first = body[0];
+  const last = body[body.length - 1];
+  const days = (new Date(last.date) - new Date(first.date)) / 86400000;
+  const change = last.weight - first.weight;
+
+  let rate = "<p class='target'>הקצב יוצג אחרי שבוע של שקילות</p>";
+  if (days >= 7) {
+    const perMonth = change / days * 30;
+    const perWeekPct = change / first.weight / days * 7 * 100;
+    rate = `<p>קצב: <b>${perMonth > 0 ? "+" : ""}${perMonth.toFixed(2)} ק״ג לחודש</b>
+            (${perWeekPct > 0 ? "+" : ""}${perWeekPct.toFixed(2)}% בשבוע)</p>`;
+  }
+
+  stats.innerHTML = `
+    <p>משקל נוכחי: <b>${last.weight} ק״ג</b></p>
+    <p>שינוי מההתחלה: ${change > 0 ? "+" : ""}${change.toFixed(1)} ק״ג</p>
+    ${weeklyWeightHtml(body)}
+    ${rate}
+  `;
+
+  // גרף
+  bodyChart = new Chart(document.getElementById("bodyChart"), {
+    type: "line",
+    data: {
+      labels: body.map(b => niceDate(b.date).slice(0, 5)),
+      datasets: [{
+        data: body.map(b => b.weight),
+        borderColor: "#f2dec3",
+        backgroundColor: "rgba(242, 222, 195, 0.15)",
+        fill: true,
+        tension: 0.3
+      }].concat(hasStats() ? [{
+        data: movingAverage(body),          // קו ממוצע 7 ימים
+        borderColor: "#9ca3af",
+        borderDash: [6, 4],
+        pointRadius: 0,
+        fill: false,
+        tension: 0.3
+      }] : [])
+    },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: "#9ca3af" } },
+        y: { ticks: { color: "#9ca3af" } }
+      }
+    }
+  });
+
+  // רשימת שקילות עם מחיקה
+  list.innerHTML = "";
+  body.slice().reverse().forEach(b => {
+    list.innerHTML += `<li>
+      <span>${niceDate(b.date)}</span>
+      <span>${b.weight} ק״ג</span>
+      <button class="del" onclick="deleteBody('${b.date}')">🗑</button>
+    </li>`;
+  });
+}
+
+function deleteBody(date) {
+  if (!confirm("למחוק את השקילה הזאת?")) return;
+  const data = loadData();
+  data.body = data.body.filter(b => b.date !== date);
+  saveData(data);
+  renderBody();
+}
+
+// ===== 12. תזונה =====
+const nutritionFields = ["sex", "age", "height", "nWeight", "activity", "goal"];
+
+// כשנכנסים ללשונית: ממלאים את מה ששמרת, והמשקל נלקח מהשקילה האחרונה
+function showNutrition() {
+  const data = loadData();
+  const p = data.profile;
+  if (p) {
+    nutritionFields.forEach(f => {
+      if (p[f]) document.getElementById(f).value = p[f];
+    });
+  }
+  else {
+    // משתמש חדש - מנקים את השדות
+    ["age", "height", "nWeight"].forEach(f => document.getElementById(f).value = "");
+    document.getElementById("calResult").innerHTML = "";
+  }
+  const body = data.body || [];
+  if (body.length > 0) {
+    document.getElementById("nWeight").value = body[body.length - 1].weight;
+  }
+  if (p) calculateNutrition();
+}
+
+document.getElementById("calcBtn").addEventListener("click", calculateNutrition);
+
+function calculateNutrition() {
+  const p = {};
+  nutritionFields.forEach(f => p[f] = document.getElementById(f).value);
+
+  const age = Number(p.age);
+  const height = Number(p.height);
+  const weight = Number(p.nWeight);
+  const activity = Number(p.activity);
+  const box = document.getElementById("calResult");
+
+  if (!age || !height || !weight) {
+    box.innerHTML = "<p class='msg'>⚠️ צריך למלא גיל, גובה ומשקל</p>";
+    return;
+  }
+
+  // שומרים את התשובות לשאלון
+  const data = loadData();
+  data.profile = p;
+  saveData(data);
+
+  // BMI
+  const bmi = weight / Math.pow(height / 100, 2);
+  let bmiText = "השמנה";
+  if (bmi < 18.5) bmiText = "תת משקל";
+  else if (bmi < 25) bmiText = "תקין";
+  else if (bmi < 30) bmiText = "עודף משקל";
+
+  // BMR - נוסחת Mifflin-St Jeor
+  const bmr = 10 * weight + 6.25 * height - 5 * age + (p.sex === "male" ? 5 : -161);
+
+  // קלוריות נטרליות (שמירה על המשקל)
+  const tdee = bmr * activity;
+
+  // 1 ק״ג במשקל הגוף ≈ 7,700 קלוריות
+  let change, target, processText, protein, fat;
+
+  if (p.goal === "bulk") {
+    const minSurplus = 0.5 * 7700 / 30;   // 0.5 ק״ג בחודש
+    const maxSurplus = 1.5 * 7700 / 30;   // 1.5 ק״ג בחודש
+    change = 1 * 7700 / 30;               // אמצע הטווח: 1 ק״ג בחודש
+    target = tdee + change;
+    processText = `
+      <p>💪 <b>מסה</b>: עודף קלורי של <b>${Math.round(minSurplus)}–${Math.round(maxSurplus)}</b> קלוריות ביום
+      (עלייה של 0.5–1.5 ק״ג בחודש)</p>
+      <p>מומלץ להתחיל באמצע: <b>+${Math.round(change)}</b> קלוריות ביום (כ-1 ק״ג בחודש)</p>`;
+    protein = 2 * weight;
+    fat = 1 * weight;
+  } else {
+    change = weight * 0.005 * 7700 / 7;   // 0.5% ממשקל הגוף בשבוע
+    target = tdee - change;
+    processText = `
+      <p>🔥 <b>חיטוב</b>: גירעון קלורי של <b>${Math.round(change)}</b> קלוריות ביום</p>
+      <p>ירידה של 0.5% ממשקל הגוף בשבוע (כ-${(weight * 0.005).toFixed(2)} ק״ג)</p>`;
+    protein = 2.2 * weight;
+    fat = 0.8 * weight;
+  }
+
+  // פחמימות = מה שנשאר (חלבון ופחמימה 4 קל׳ לגרם, שומן 9)
+  const carbs = (target - protein * 4 - fat * 9) / 4;
+
+  box.innerHTML = `
+    <div class="result-box">
+      <p>BMI: <b>${bmi.toFixed(1)}</b> (${bmiText})</p>
+      <p class="target">* BMI לא מבדיל בין שריר לשומן, ולכן הוא רק מידע כללי</p>
+      <p>BMR (מנוחה מלאה): <b>${Math.round(bmr)}</b> קלוריות</p>
+      <p>קלוריות נטרליות (שמירה על המשקל): <b>${Math.round(tdee)}</b></p>
+    </div>
+
+    <div class="result-box">
+      ${processText}
+      <p>היעד היומי שלך:</p>
+      <p class="big">${Math.round(target)} קלוריות</p>
+      <div class="macros">
+        <div class="macro"><b>${Math.round(protein)} ג׳</b><br>חלבון</div>
+        <div class="macro"><b>${Math.round(carbs)} ג׳</b><br>פחמימה</div>
+        <div class="macro"><b>${Math.round(fat)} ג׳</b><br>שומן</div>
+      </div>
+    </div>
+
+    ${rateCheck(p.goal)}
+  `;
+}
+
+// בדיקה: האם הקצב האמיתי מהשקילות מתאים ליעד
+function rateCheck(goal) {
+  const body = loadData().body || [];
+  if (body.length < 2) return "";
+
+  const first = body[0];
+  const last = body[body.length - 1];
+  const days = (new Date(last.date) - new Date(first.date)) / 86400000;
+
+  if (days < 14) {
+    return "<div class='result-box'><p class='target'>אחרי שבועיים של שקילות האפליקציה תבדוק אם הקצב שלך מתאים ליעד</p></div>";
+  }
+
+  const change = last.weight - first.weight;
+  const perMonth = change / days * 30;
+  const perWeekPct = change / first.weight / days * 7 * 100;
+  let advice;
+
+  if (goal === "bulk") {
+    if (perMonth < 0.5) advice = "🐢 עולה לאט מדי – הוסף 100–150 קלוריות ביום";
+    else if (perMonth > 1.5) advice = "🚀 עולה מהר מדי – הורד 100–150 קלוריות ביום";
+    else advice = "✅ הקצב מצוין, תמשיך ככה";
+    return `<div class="result-box"><p>הקצב שלך בפועל: <b>${perMonth > 0 ? "+" : ""}${perMonth.toFixed(2)} ק״ג לחודש</b></p><p>${advice}</p></div>`;
+  }
+
+  if (perWeekPct > -0.3) advice = "🐢 יורד לאט מדי – הורד 100–200 קלוריות ביום";
+  else if (perWeekPct < -0.8) advice = "🚀 יורד מהר מדי – הוסף 100–200 קלוריות ביום";
+  else advice = "✅ הקצב מצוין, תמשיך ככה";
+  return `<div class="result-box"><p>הקצב שלך בפועל: <b>${perWeekPct.toFixed(2)}% בשבוע</b></p><p>${advice}</p></div>`;
+}
+
+// ===== 13. אימון חופשי (למשתמש בלי תוכנית קבועה) =====
+function renderFreeWorkout() {
+  const data = loadData();
+
+  // השלמה אוטומטית של שמות תרגילים שכבר נשמרו
+  const datalist = document.getElementById("freeNames");
+  datalist.innerHTML = "";
+  Object.keys(data.logs).forEach(name => {
+    datalist.innerHTML += `<option value="${name}">`;
+  });
+
+  // מה נשמר היום
+  const today = new Date().toLocaleDateString("he-IL");
+  const list = document.getElementById("freeToday");
+  list.innerHTML = "";
+  Object.keys(data.logs).forEach(name => {
+    data.logs[name].filter(l => l.date === today).forEach(l => {
+      list.innerHTML += `<li><b>${name}</b>: ${logText(l)}</li>`;
+    });
+  });
+  if (list.innerHTML === "") list.innerHTML = "<li class='target'>עוד לא נשמרו תרגילים היום</li>";
+}
+
+// כשמקלידים שם תרגיל - מציגים מה היה בפעם הקודמת
+document.getElementById("freeName").addEventListener("input", () => {
+  const name = document.getElementById("freeName").value.trim();
+  const last = getLastLog(name);
+  const tip = document.getElementById("freeTip");
+  if (last) {
+    tip.innerHTML = recommendation({ min: null, max: null }, last);
+    document.getElementById("freeW").value = last.weight;
+  } else {
+    tip.innerHTML = "";
+  }
 });
 
-document.getElementById('restore-input').addEventListener('change', (e) => {
+document.getElementById("freeSave").addEventListener("click", () => {
+  const name = document.getElementById("freeName").value.trim();
+  const weight = Number(document.getElementById("freeW").value) || 0;
+  const reps = [0, 1, 2].map(s => Number(document.getElementById("freeR" + s).value) || 0);
+  const difficulty = Number(document.getElementById("freeD").value) || 0;
+  const msg = document.getElementById("freeMsg");
+
+  if (!name) {
+    msg.textContent = "⚠️ צריך לכתוב שם תרגיל";
+    return;
+  }
+  if (reps.every(r => r === 0)) {
+    msg.textContent = "⚠️ צריך למלא חזרות לפחות בסט אחד";
+    return;
+  }
+
+  addLog(name, weight, reps, difficulty);
+  msg.textContent = "✅ נשמר!";
+
+  // מנקים את הטופס לתרגיל הבא
+  ["freeName", "freeW", "freeR0", "freeR1", "freeR2", "freeD"].forEach(id => {
+    document.getElementById(id).value = "";
+  });
+  document.getElementById("freeTip").innerHTML = "";
+  renderFreeWorkout();
+});
+
+// ===== 14. החלפת משתמש =====
+function renderUserSwitch() {
+  const box = document.getElementById("userSwitch");
+  box.innerHTML = "";
+  Object.keys(USERS).forEach(id => {
+    const b = document.createElement("button");
+    b.textContent = USERS[id];
+    if (id === USER) b.classList.add("active");
+    b.addEventListener("click", () => switchUser(id));
+    box.appendChild(b);
+  });
+}
+
+// מי שיש לו תוכנית - רואה אותה. מי שאין - אימון חופשי
+function setupWorkoutTab() {
+  const hasProgram = Object.keys(getProgram()).length > 0;
+  document.getElementById("programWorkout").style.display = hasProgram ? "block" : "none";
+  document.getElementById("freeWorkout").style.display = hasProgram ? "none" : "block";
+  document.getElementById("exerciseList").innerHTML = "";
+  document.getElementById("editProgramBtn").textContent = hasProgram ? "✏️ עריכת תוכנית" : "✏️ בניית תוכנית קבועה";
+  currentWorkout = null;
+  renderPicker();
+  renderRestPicker();
+  closeEditor();
+  if (!hasProgram) renderFreeWorkout();
+
+  // עומרי: האימון הבא בתור נפתח לבד
+  if (hasProgram && hasStats()) {
+    currentWorkout = nextWorkoutLetter();
+    renderPicker();
+    renderWorkout(currentWorkout);
+  }
+}
+
+function switchUser(id) {
+  stopRest();
+  closeRestBanner();
+  USER = id;
+  localStorage.setItem("currentUser", id);
+  renderUserSwitch();
+  setupWorkoutTab();
+  showTab(currentTab);
+}
+// ===== 16. מאגר המזונות (ערכים ל-100 גרם) =====
+// group: protein / carb / fat / veg   kashrut: meat = בשרי, dairy = חלבי, parve = פרווה
+// kcal = קלוריות, p = חלבון, c = פחמימה, f = שומן (בגרמים, ל-100 גרם)
+// hint = טיפ שמופיע כשבוחרים את המזון
+const foods100 = [
+  // --- חלבון ---
+  { name: "חזה עוף (מבושל)",       group: "protein", kashrut: "meat",  kcal: 165, p: 31,  c: 0,   f: 3.6 },
+  { name: "פרגיות (מבושלות)",      group: "protein", kashrut: "meat",  kcal: 200, p: 27,  c: 0,   f: 10 },
+  { name: "בשר אדום טחון (מבושל)", group: "protein", kashrut: "meat",  kcal: 250, p: 26,  c: 0,   f: 15 },
+  { name: "טונה במים (מסוננת)",    group: "protein", kashrut: "parve", kcal: 116, p: 26,  c: 0,   f: 1 },
+  { name: "ביצה",                  group: "protein", kashrut: "parve", kcal: 143, p: 12.6, c: 0.7, f: 9.5, hint: "ביצה אחת ≈ 50 גרם" },
+  { name: "קוטג׳ 5%",              group: "protein", kashrut: "dairy", kcal: 97,  p: 11,  c: 3,   f: 5,   hint: "גביע ≈ 250 גרם" },
+  { name: "בולגרית 5%",            group: "protein", kashrut: "dairy", kcal: 110, p: 16,  c: 1,   f: 5 },
+  { name: "יוגורט חלבון",          group: "protein", kashrut: "dairy", kcal: 60,  p: 10,  c: 3.5, f: 0.7, hint: "גביע ≈ 200 גרם. כדאי לבדוק בתווית" },
+  { name: "משקה חלבון",            group: "protein", kashrut: "dairy", kcal: 46,  p: 7,   c: 3,   f: 0.6, hint: "בקבוק ≈ 350 מ״ל. כדאי לבדוק בתווית" },
+
+  // --- פחמימה ---
+  { name: "אורז לבן (מבושל)",      group: "carb",    kashrut: "parve", kcal: 130, p: 2.7, c: 28,  f: 0.3 },
+  { name: "פסטה (מבושלת)",         group: "carb",    kashrut: "parve", kcal: 158, p: 5.8, c: 31,  f: 0.9 },
+  { name: "תפוח אדמה (מבושל)",     group: "carb",    kashrut: "parve", kcal: 87,  p: 1.9, c: 20,  f: 0.1 },
+  { name: "פיתה",                  group: "carb",    kashrut: "parve", kcal: 270, p: 9,   c: 55,  f: 1.2, hint: "פיתה ≈ 100 גרם" },
+  { name: "פיתה כוסמין",           group: "carb",    kashrut: "parve", kcal: 250, p: 10,  c: 47,  f: 2,   hint: "פיתה ≈ 90 גרם" },
+  { name: "לחם",                   group: "carb",    kashrut: "parve", kcal: 250, p: 8.5, c: 47,  f: 3,   hint: "פרוסה ≈ 30 גרם" },
+
+  // --- שומן ---
+  { name: "טחינה גולמית",          group: "fat",     kashrut: "parve", kcal: 640, p: 18,  c: 10,  f: 57,  hint: "כף ≈ 15 גרם" },
+  { name: "אבוקדו",                group: "fat",     kashrut: "parve", kcal: 160, p: 2,   c: 8.5, f: 15 },
+  { name: "שמן זית",               group: "fat",     kashrut: "parve", kcal: 884, p: 0,   c: 0,   f: 100, hint: "כף ≈ 13 גרם, כפית ≈ 5 גרם" },
+  { name: "אגוזי מלך",             group: "fat",     kashrut: "parve", kcal: 654, p: 15,  c: 14,  f: 65 },
+
+  // --- ירקות ---
+  { name: "סלט ירקות",             group: "veg",     kashrut: "parve", kcal: 20,  p: 1,   c: 4,   f: 0.2 }
+];
+
+const groupNames = {
+  protein: "🍗 חלבון",
+  carb: "🍚 פחמימה",
+  fat: "🥑 שומן",
+  veg: "🥗 ירקות",
+  custom: "⭐ מזונות שהוספתם"
+};
+const kashrutLabels = { meat: "🥩", dairy: "🥛", parve: "" };
+
+// מזונות שהוספתם בעצמכם (משותפים לכל המשתמשים)
+function loadCustomFoods() {
+  return JSON.parse(localStorage.getItem("fitness_custom_foods")) || [];
+}
+
+function allFoods() {
+  return foods100.concat(loadCustomFoods());
+}
+
+function findFood(name) {
+  return allFoods().find(f => f.name === name);
+}
+
+// הצגת המאגר בלשונית התזונה
+function renderFoods() {
+  const box = document.getElementById("foodList");
+  const list = allFoods();
+  let html = "";
+
+  Object.keys(groupNames).forEach(g => {
+    const items = list.filter(f => f.group === g);
+    if (items.length === 0) return;
+    let rows = "";
+    items.forEach(f => {
+      rows += `<tr>
+        <td>${f.name} ${kashrutLabels[f.kashrut] || ""}</td>
+        <td>${f.kcal}</td>
+        <td>${f.p}</td>
+        <td>${f.c}</td>
+        <td>${f.f}</td>
+      </tr>`;
+    });
+
+    html += `<details>
+      <summary>${groupNames[g]}</summary>
+      <div class="table-wrap">
+        <table>
+          <tr><th>מזון</th><th>קל׳</th><th>חלבון</th><th>פחמ׳</th><th>שומן</th></tr>
+          ${rows}
+        </table>
+      </div>
+    </details>`;
+  });
+
+  box.innerHTML = html +
+    "<p class='target'>🥩 בשרי · 🥛 חלבי<br>* הערכים הם הערכה. במוצרים ארוזים כדאי לבדוק בתווית.</p>";
+}
+
+// ===== 17. יומן אכילה =====
+const MEALS = ["בוקר", "ביניים", "לפני אימון", "ערב (כולל אחרי אימון)"];
+
+// היעדים היומיים לפי השאלון בלשונית התזונה
+function getTargets() {
+  const data = loadData();
+  const p = data.profile;
+  if (!p) return null;
+
+  const body = data.body || [];
+  const weight = body.length ? body[body.length - 1].weight : Number(p.nWeight);
+  const bmr = 10 * weight + 6.25 * Number(p.height) - 5 * Number(p.age) + (p.sex === "male" ? 5 : -161);
+  const tdee = bmr * Number(p.activity);
+
+  let kcal, protein, fat;
+  if (p.goal === "bulk") {
+    kcal = tdee + 7700 / 30;
+    protein = 2 * weight;
+    fat = 1 * weight;
+  } else {
+    kcal = tdee - weight * 0.005 * 7700 / 7;
+    protein = 2.2 * weight;
+    fat = 0.8 * weight;
+  }
+  const carbs = (kcal - protein * 4 - fat * 9) / 4;
+  return { kcal: kcal, p: protein, c: carbs, f: fat };
+}
+
+// חישוב ערכים לפי גרמים
+function calcFood(food, grams) {
+  const k = grams / 100;
+  return { kcal: food.kcal * k, p: food.p * k, c: food.c * k, f: food.f * k };
+}
+
+// היום ביומן (אם אין - יוצרים)
+function getDay(data, date) {
+  if (!data.diary) data.diary = {};
+  if (!data.diary[date]) data.diary[date] = { cheat: false, items: [] };
+  return data.diary[date];
+}
+
+// פס התקדמות
+function bar(label, eaten, target, unit) {
+  const pct = target > 0 ? Math.min(100, eaten / target * 100) : 0;
+  const left = Math.round(target - eaten);
+  const over = left < 0;
+  return `<div class="bar-row">
+    <div class="bar-top"><span>${label}</span><span>${Math.round(eaten)} / ${Math.round(target)} ${unit}</span></div>
+    <div class="bar"><div class="bar-fill ${over ? "over" : ""}" style="width: ${pct}%"></div></div>
+    <div class="bar-left">${over ? "חריגה של " + (-left) : "נשאר " + left} ${unit}</div>
+  </div>`;
+}
+
+// כשנכנסים ללשונית היומן
+function showDiary() {
+  const dateInput = document.getElementById("diaryDate");
+  if (!dateInput.value) dateInput.value = todayISO();
+
+  const select = document.getElementById("diaryMeal");
+  if (select.options.length === 0) {
+    MEALS.forEach(m => select.innerHTML += `<option>${m}</option>`);
+  }
+
+  const datalist = document.getElementById("foodNames");
+  datalist.innerHTML = "";
+  allFoods().forEach(f => datalist.innerHTML += `<option value="${f.name}">`);
+
+  renderDiary();
+}
+function renderDiary() {
+  const date = document.getElementById("diaryDate").value;
+  const data = loadData();
+  const day = (data.diary && data.diary[date]) || { cheat: false, items: [] };
+  const favs = data.favorites || [];
+  document.getElementById("cheatDay").checked = day.cheat;
+
+  // סיכום היום
+  const total = { kcal: 0, p: 0, c: 0, f: 0 };
+  day.items.forEach(i => {
+    total.kcal += i.kcal;
+    total.p += i.p;
+    total.c += i.c;
+    total.f += i.f;
+  });
+
+  const bars = document.getElementById("diaryBars");
+  const target = getTargets();
+  if (day.cheat) {
+    bars.innerHTML = "<div class='result-box'><p>🍔 יום צ׳יט – תהנה! היום לא נספר.</p></div>";
+  } else if (!target) {
+    bars.innerHTML = "<div class='result-box'><p class='target'>כדי לראות יעדים, מלא קודם את השאלון בלשונית 🍽️ תזונה</p></div>";
+  } else {
+    bars.innerHTML = `<div class="result-box">
+      ${bar("קלוריות", total.kcal, target.kcal, "קל׳")}
+      ${bar("חלבון", total.p, target.p, "ג׳")}
+      ${bar("פחמימה", total.c, target.c, "ג׳")}
+      ${bar("שומן", total.f, target.f, "ג׳")}
+    </div>`;
+  }
+  bars.innerHTML += weeklyCaloriesHtml(date, target);
+
+  // הארוחות
+  let html = "";
+  MEALS.forEach((meal, mealIndex) => {
+    const items = day.items
+      .map((item, index) => ({ item: item, index: index }))
+      .filter(x => x.item.meal === meal);
+    const mealKcal = items.reduce((sum, x) => sum + x.item.kcal, 0);
+
+    let rows = "";
+    items.forEach(x => {
+      const isFav = favs.some(f => f.name === x.item.name);
+      rows += `<li>
+        <span>${x.item.name} · ${x.item.grams} ג׳</span>
+        <span>${Math.round(x.item.kcal)} קל׳</span>
+        <span>
+          <button class="del" onclick="toggleFav(${x.index})">${isFav ? "⭐" : "☆"}</button>
+          <button class="del" onclick="deleteDiaryItem(${x.index})">🗑</button>
+        </span>
+      </li>`;
+    });
+
+    html += `<div class="meal-box">
+      <div class="meal-head">
+        <b>${meal}</b>
+        <span>${Math.round(mealKcal)} קל׳ <button class="copy-btn" onclick="copyMeal(${mealIndex})">📋 מאתמול</button></span>
+      </div>
+      <ul>${rows || "<li class='target'>ריק</li>"}</ul>
+    </div>`;
+  });
+  document.getElementById("diaryMeals").innerHTML = html;
+
+  renderQuick();
+}
+
+// תצוגה מקדימה בזמן ההקלדה
+function previewFood() {
+  const food = findFood(document.getElementById("diaryFood").value.trim());
+  const grams = Number(document.getElementById("diaryGrams").value);
+  const box = document.getElementById("diaryPreview");
+
+  if (!food) {
+    box.innerHTML = "";
+    return;
+  }
+  if (!grams) {
+    box.innerHTML = `ל-100 גרם: ${food.kcal} קל׳ · חלבון ${food.p} · פחמימה ${food.c} · שומן ${food.f}` +
+      (food.hint ? "<br>💡 " + food.hint : "");
+    return;
+  }
+  const v = calcFood(food, grams);
+  box.innerHTML = `${grams} גרם = <b>${Math.round(v.kcal)} קלוריות</b> · חלבון ${v.p.toFixed(1)} · פחמימה ${v.c.toFixed(1)} · שומן ${v.f.toFixed(1)}`;
+}
+
+document.getElementById("diaryFood").addEventListener("input", previewFood);
+document.getElementById("diaryGrams").addEventListener("input", previewFood);
+document.getElementById("diaryDate").addEventListener("change", renderDiary);
+
+// הוספה ליומן
+document.getElementById("diaryAdd").addEventListener("click", () => {
+  const food = findFood(document.getElementById("diaryFood").value.trim());
+  const grams = Number(document.getElementById("diaryGrams").value);
+  const msg = document.getElementById("diaryMsg");
+
+  if (!food) {
+    msg.textContent = "⚠️ בחר מזון מהרשימה (או הוסף מזון חדש למטה)";
+    return;
+  }
+  if (!grams) {
+    msg.textContent = "⚠️ צריך לכתוב כמות בגרמים";
+    return;
+  }
+
+  const date = document.getElementById("diaryDate").value;
+  const meal = document.getElementById("diaryMeal").value;
+  const data = loadData();
+  const day = getDay(data, date);
+  const v = calcFood(food, grams);
+  day.items.push({ meal: meal, name: food.name, grams: grams, kcal: v.kcal, p: v.p, c: v.c, f: v.f });
+  saveData(data);
+
+  document.getElementById("diaryFood").value = "";
+  document.getElementById("diaryGrams").value = "";
+  document.getElementById("diaryPreview").innerHTML = "";
+  msg.textContent = "✅ נוסף ליומן";
+  renderDiary();
+});
+
+// מחיקה מהיומן
+function deleteDiaryItem(index) {
+  if (!confirm("למחוק את הפריט?")) return;
+  const date = document.getElementById("diaryDate").value;
+  const data = loadData();
+  data.diary[date].items.splice(index, 1);
+  saveData(data);
+  renderDiary();
+}
+
+// יום צ׳יט
+document.getElementById("cheatDay").addEventListener("change", () => {
+  const date = document.getElementById("diaryDate").value;
+  const data = loadData();
+  const day = getDay(data, date);
+  day.cheat = document.getElementById("cheatDay").checked;
+  saveData(data);
+  renderDiary();
+});
+
+// הוספת מזון חדש למאגר
+document.getElementById("newFoodSave").addEventListener("click", () => {
+  const name = document.getElementById("newFoodName").value.trim();
+  const kcal = Number(document.getElementById("newKcal").value);
+  const msg = document.getElementById("newFoodMsg");
+
+  if (!name || !kcal) {
+    msg.textContent = "⚠️ צריך לפחות שם וקלוריות";
+    return;
+  }
+  if (findFood(name)) {
+    msg.textContent = "⚠️ כבר יש מזון בשם הזה";
+    return;
+  }
+
+  const custom = loadCustomFoods();
+  custom.push({
+    name: name,
+    group: "custom",
+    kashrut: "parve",
+    kcal: kcal,
+    p: Number(document.getElementById("newP").value) || 0,
+    c: Number(document.getElementById("newC").value) || 0,
+    f: Number(document.getElementById("newF").value) || 0,
+    barcode: document.getElementById("newBarcode").value || null
+  });
+  localStorage.setItem("fitness_custom_foods", JSON.stringify(custom));
+
+  ["newFoodName", "newKcal", "newP", "newC", "newF", "newBarcode"].forEach(id => {
+    document.getElementById(id).value = "";
+  });
+  msg.textContent = "✅ נשמר! עכשיו אפשר לחפש אותו למעלה";
+  showDiary();
+  renderFoods();
+});// ===== 18. סריקת ברקוד =====
+let scanner = null;
+
+document.getElementById("scanBtn").addEventListener("click", () => {
+  if (scanner) {
+    stopScanner();
+  } else {
+    startScanner();
+  }
+});
+
+function startScanner() {
+  const msg = document.getElementById("scanMsg");
+  msg.textContent = "כוון את המצלמה לברקוד...";
+  document.getElementById("scanBtn").textContent = "✖ סגור מצלמה";
+
+  scanner = new Html5Qrcode("reader", {
+    formatsToSupport: [
+      Html5QrcodeSupportedFormats.EAN_13,
+      Html5QrcodeSupportedFormats.EAN_8,
+      Html5QrcodeSupportedFormats.UPC_A,
+      Html5QrcodeSupportedFormats.UPC_E
+    ]
+  });
+
+  scanner.start(
+    { facingMode: "environment" },          // המצלמה האחורית
+    { fps: 10, qrbox: { width: 250, height: 120 } },
+    code => {                               // נמצא ברקוד
+      stopScanner();
+      handleBarcode(code);
+    },
+    () => {}                                // עדיין מחפש - לא עושים כלום
+  ).catch(() => {
+    msg.textContent = "⚠️ אין גישה למצלמה. צריך לאשר גישה למצלמה";
+    scanner = null;
+    document.getElementById("scanBtn").textContent = "📷 סרוק ברקוד";
+  });
+}
+
+function stopScanner() {
+  if (scanner) {
+    const s = scanner;
+    scanner = null;
+    try {
+      s.stop().then(() => s.clear()).catch(() => {});
+    } catch (e) {}
+  }
+  document.getElementById("scanBtn").textContent = "📷 סרוק ברקוד";
+}
+
+function round1(x) {
+  return Math.round(Number(x) * 10) / 10;
+}
+
+// בוחר מזון בשדה החיפוש ועובר לשדה הגרמים
+function selectFood(name) {
+  document.getElementById("diaryFood").value = name;
+  previewFood();
+  document.getElementById("diaryGrams").focus();
+}
+
+async function handleBarcode(code) {
+  const msg = document.getElementById("scanMsg");
+
+  // 1. המוצר כבר שמור אצלנו?
+  const saved = loadCustomFoods().find(f => f.barcode === code);
+  if (saved) {
+    selectFood(saved.name);
+    msg.textContent = "✅ " + saved.name;
+    return;
+  }
+
+  // 2. חיפוש במאגר העולמי Open Food Facts
+  msg.textContent = "🔍 מחפש את המוצר...";
+  try {
+    const url = "https://world.openfoodfacts.org/api/v2/product/" + code +
+                ".json?fields=product_name,product_name_he,brands,nutriments";
+    const res = await fetch(url);
+    const json = await res.json();
+    const p = json.product;
+    const n = p && p.nutriments;
+
+    if (json.status === 1 && n && n["energy-kcal_100g"] !== undefined) {
+      let name = p.product_name_he || p.product_name || ("מוצר " + code);
+      if (p.brands) name += " - " + p.brands.split(",")[0];
+      if (findFood(name)) name += " (" + code.slice(-4) + ")";
+
+      const custom = loadCustomFoods();
+      custom.push({
+        name: name,
+        group: "custom",
+        kashrut: "parve",
+        barcode: code,
+        kcal: round1(n["energy-kcal_100g"]),
+        p: round1(n.proteins_100g || 0),
+        c: round1(n.carbohydrates_100g || 0),
+        f: round1(n.fat_100g || 0)
+      });
+      localStorage.setItem("fitness_custom_foods", JSON.stringify(custom));
+
+      showDiary();
+      renderFoods();
+      selectFood(name);
+      msg.textContent = "✅ נמצא: " + name + " – כדאי לבדוק שהערכים תואמים לתווית";
+      return;
+    }
+  } catch (e) {
+    // אין אינטרנט או שהמאגר לא זמין - ממשיכים להזנה ידנית
+  }
+
+  // 3. לא נמצא - פותחים הזנה ידנית עם הברקוד
+  msg.textContent = "😕 המוצר לא נמצא. הקלד את הערכים מהתווית פעם אחת, ובפעם הבאה הסריקה תזהה אותו";
+  document.getElementById("newBarcode").value = code;
+  document.getElementById("newFoodBox").open = true;
+  document.getElementById("newFoodName").focus();
+}
+// ===== 19. גיבוי ושחזור =====
+document.getElementById("backupBtn").addEventListener("click", async () => {
+  // אוספים את כל הנתונים של האפליקציה (של כל המשתמשים)
+  const backup = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key.startsWith("fitness_")) backup[key] = localStorage.getItem(key);
+  }
+
+  const fileName = "fitness-backup-" + todayISO() + ".json";
+  const file = new File([JSON.stringify(backup)], fileName, { type: "application/json" });
+  const msg = document.getElementById("backupMsg");
+
+  // באייפון: נפתח חלון שיתוף (שמירה בקבצים, וואטסאפ, מייל...)
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: "גיבוי מעקב אימונים" });
+      msg.textContent = "✅ הגיבוי נשמר";
+    } catch (e) {
+      msg.textContent = "";   // סגרת את החלון בלי לשמור
+    }
+    return;
+  }
+
+  // במחשב: הורדה רגילה
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = fileName;
+  link.click();
+  msg.textContent = "✅ הגיבוי ירד לתיקיית ההורדות";
+});
+
+document.getElementById("restoreFile").addEventListener("change", e => {
   const file = e.target.files[0];
   if (!file) return;
-
+  const msg = document.getElementById("backupMsg");
   const reader = new FileReader();
+
   reader.onload = () => {
     try {
-      const data = JSON.parse(reader.result);
-      if (!Array.isArray(data.shifts)) throw new Error('bad file');
-
-      if (!confirm(`לשחזר ${data.shifts.length} משמרות מהגיבוי? הנתונים הנוכחיים יוחלפו.`)) return;
-
-      shifts = data.shifts;
-      if (data.slips) slips = data.slips;
-      saveShifts();
-      saveSlips();
-      if (data.funds) localStorage.setItem('funds', JSON.stringify(data.funds));
-      if (data.savingsSettings) localStorage.setItem('savings-settings', JSON.stringify(data.savingsSettings));
-      alert('השחזור הצליח ✅');
-      location.reload(); // טוען מחדש את כל הלשוניות
+      const backup = JSON.parse(reader.result);
+      const keys = Object.keys(backup).filter(k => k.startsWith("fitness_"));
+      if (keys.length === 0) {
+        msg.textContent = "⚠️ זה לא קובץ גיבוי של האפליקציה";
+        return;
+      }
+      if (!confirm("השחזור יחליף את הנתונים שיש עכשיו במכשיר. להמשיך?")) return;
+      keys.forEach(k => localStorage.setItem(k, backup[k]));
+      location.reload();   // טוענים מחדש עם הנתונים המשוחזרים
     } catch (err) {
-      alert('הקובץ לא תקין – בחר קובץ גיבוי של האפליקציה');
+      msg.textContent = "⚠️ לא הצלחתי לקרוא את הקובץ";
     }
-    e.target.value = ''; // מאפשר לבחור את אותו קובץ שוב
   };
+
   reader.readAsText(file);
+  e.target.value = "";
+});
+// ===== 20. הוספה מהירה, מועדפים והעתקה מאתמול =====
+
+// תאריך לפני/אחרי מספר ימים (למשל אתמול = -1)
+function shiftDate(iso, days) {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + days);
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+}
+
+// המזונות האחרונים שהוזנו (בלי כפילויות, עד 8)
+function getRecent(data) {
+  const dates = Object.keys(data.diary || {}).sort().reverse();
+  const seen = {};
+  const list = [];
+  dates.forEach(d => {
+    data.diary[d].items.slice().reverse().forEach(it => {
+      if (!seen[it.name] && list.length < 8) {
+        seen[it.name] = true;
+        list.push({ name: it.name, grams: it.grams });
+      }
+    });
+  });
+  return list;
+}
+
+// הכפתורים של ההוספה המהירה
+function renderQuick() {
+  const data = loadData();
+  const favs = data.favorites || [];
+  const recent = getRecent(data).filter(r => !favs.some(f => f.name === r.name));
+  const box = document.getElementById("quickFoods");
+
+  let chips = "";
+  favs.forEach(f => chips += chip(f, true));
+  recent.forEach(r => chips += chip(r, false));
+
+  box.innerHTML = chips
+    ? "<p class='target'>⚡ לחיצה אחת = הוספה לארוחה שנבחרה</p><div class='chips'>" + chips + "</div>"
+    : "";
+}
+
+function chip(item, isFav) {
+  const safeName = item.name.replace(/"/g, "&quot;");
+  return `<button class="chip" data-name="${safeName}" data-grams="${item.grams}">
+    ${isFav ? "⭐ " : ""}${item.name} · ${item.grams} ג׳
+  </button>`;
+}
+
+// לחיצה על כפתור מהיר - מוסיף ישר ליומן
+document.getElementById("quickFoods").addEventListener("click", e => {
+  const btn = e.target.closest(".chip");
+  if (!btn) return;
+  quickAdd(btn.dataset.name, Number(btn.dataset.grams));
 });
 
-// ===== הפעלה ראשונה =====
-renderCalendar();
+function quickAdd(name, grams) {
+  const msg = document.getElementById("diaryMsg");
+  const food = findFood(name);
+  if (!food) {
+    msg.textContent = "⚠️ המזון הזה כבר לא קיים במאגר";
+    return;
+  }
+  const date = document.getElementById("diaryDate").value;
+  const meal = document.getElementById("diaryMeal").value;
+  const data = loadData();
+  const day = getDay(data, date);
+  const v = calcFood(food, grams);
+  day.items.push({ meal: meal, name: food.name, grams: grams, kcal: v.kcal, p: v.p, c: v.c, f: v.f });
+  saveData(data);
+  msg.textContent = "✅ " + food.name + " נוסף ל" + meal;
+  renderDiary();
+}
+
+// הוספה/הסרה ממועדפים
+function toggleFav(index) {
+  const date = document.getElementById("diaryDate").value;
+  const data = loadData();
+  const item = data.diary[date].items[index];
+  if (!data.favorites) data.favorites = [];
+
+  const exists = data.favorites.some(f => f.name === item.name);
+  if (exists) {
+    data.favorites = data.favorites.filter(f => f.name !== item.name);
+  } else {
+    data.favorites.push({ name: item.name, grams: item.grams });
+  }
+  saveData(data);
+  renderDiary();
+}
+
+// העתקת ארוחה מאתמול
+function copyMeal(mealIndex) {
+  const meal = MEALS[mealIndex];
+  const date = document.getElementById("diaryDate").value;
+  const yesterday = shiftDate(date, -1);
+  const data = loadData();
+  const msg = document.getElementById("diaryMsg");
+
+  const old = (data.diary && data.diary[yesterday]) ? data.diary[yesterday].items : [];
+  const toCopy = old.filter(it => it.meal === meal);
+  if (toCopy.length === 0) {
+    msg.textContent = "⚠️ אתמול לא נרשם כלום ב" + meal;
+    return;
+  }
+
+  const day = getDay(data, date);
+  toCopy.forEach(it => day.items.push(Object.assign({}, it)));
+  saveData(data);
+  msg.textContent = "✅ הועתקו " + toCopy.length + " פריטים מאתמול";
+  renderDiary();
+}
+// ===== 21. תפריט גמיש =====
+// איזה חלק מהיעד היומי הולך לכל ארוחה (בוקר, ביניים, לפני אימון, ערב)
+// יותר פחמימות סביב האימון, פחות שומן לפני האימון
+const MEAL_SHARE = {
+  protein: [0.25, 0.20, 0.25, 0.30],
+  carb:    [0.20, 0.15, 0.30, 0.35],
+  fat:     [0.30, 0.25, 0.15, 0.30]
+};
+const MENU_GROUPS = { protein: "🍗", carb: "🍚", fat: "🥑" };
+const VEG_GRAMS = 150;   // סלט ירקות בכל ארוחה
+
+// אילו מזונות מותרים בארוחה (בשרי / חלבי + פרווה)
+function menuOptions(group, type) {
+  return foods100.filter(f => f.group === group && (f.kashrut === "parve" || f.kashrut === type));
+}
+
+function randomItem(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+// בחירה אקראית של מאכלים לארוחה
+function randomPicks(type) {
+  return {
+    protein: randomItem(menuOptions("protein", type)).name,
+    carb: randomItem(menuOptions("carb", type)).name,
+    fat: randomItem(menuOptions("fat", type)).name
+  };
+}
+
+// התפריט השמור (אם אין - יוצרים חדש)
+function getMenu(data) {
+  if (!data.menu) {
+    const types = ["dairy", "dairy", "meat", "meat"];
+    data.menu = { types: types, picks: types.map(t => randomPicks(t)) };
+  }
+  return data.menu;
+}
+
+function round5(x) {
+  return Math.max(0, Math.round(x / 5) * 5);
+}
+
+// חישוב הכמויות של ארוחה אחת
+function buildMeal(mealIndex, target, type, picks) {
+  const P = target.p * MEAL_SHARE.protein[mealIndex];
+  const C = target.c * MEAL_SHARE.carb[mealIndex];
+  const F = target.f * MEAL_SHARE.fat[mealIndex];
+
+  const veg = findFood("סלט ירקות");
+  const pf = findFood(picks.protein);
+  const cf = findFood(picks.carb);
+  const ff = findFood(picks.fat);
+
+  // מחשבים כמה סבבים: כל סבב מתחשב גם במה ששאר המאכלים כבר נותנים
+  let gP = 0, gC = 0, gF = 0;
+  for (let i = 0; i < 6; i++) {
+    gC = Math.max(0, (C - (pf.c * gP + ff.c * gF + veg.c * VEG_GRAMS) / 100) / (cf.c / 100));
+    gP = Math.max(0, (P - (cf.p * gC + ff.p * gF + veg.p * VEG_GRAMS) / 100) / (pf.p / 100));
+    gF = Math.max(0, (F - (pf.f * gP + cf.f * gC + veg.f * VEG_GRAMS) / 100) / (ff.f / 100));
+  }
+  gP = round5(gP);
+  gC = round5(gC);
+  gF = round5(gF);
+
+  return [
+    { group: "protein", food: pf, grams: gP },
+    { group: "carb", food: cf, grams: gC },
+    { group: "fat", food: ff, grams: gF },
+    { group: "veg", food: veg, grams: VEG_GRAMS }
+  ];
+}
+
+function renderMenu() {
+  const box = document.getElementById("menuBox");
+  const target = getTargets();
+  if (!target) {
+    box.innerHTML = "<p class='target'>מלא קודם את השאלון ולחץ חשב</p>";
+    return;
+  }
+
+  const data = loadData();
+  const menu = getMenu(data);
+  saveData(data);
+
+  const dayTotal = { kcal: 0, p: 0, c: 0, f: 0 };
+  let html = "";
+
+  MEALS.forEach((meal, mi) => {
+    const type = menu.types[mi];
+    const items = buildMeal(mi, target, type, menu.picks[mi]);
+    const mealTotal = { kcal: 0, p: 0, c: 0, f: 0 };
+
+    let rows = "";
+    items.forEach(it => {
+      const v = calcFood(it.food, it.grams);
+      ["kcal", "p", "c", "f"].forEach(k => {
+        mealTotal[k] += v[k];
+        dayTotal[k] += v[k];
+      });
+      if (it.grams === 0) return;
+      const swap = it.group === "veg"
+        ? ""
+        : `<button class="del" onclick="swapFood(${mi}, '${it.group}')">🔄</button>`;
+      rows += `<li>
+        <span>${MENU_GROUPS[it.group] || "🥗"} ${it.food.name} · <b>${it.grams} ג׳</b></span>
+        <span>${Math.round(v.kcal)} קל׳</span>
+        <span>${swap}</span>
+      </li>`;
+    });
+
+    html += `<div class="meal-box">
+      <div class="meal-head">
+        <b>${meal}</b>
+        <button class="copy-btn" onclick="toggleMealType(${mi})">${type === "meat" ? "🥩 בשרי" : "🥛 חלבי"}</button>
+      </div>
+      <ul>${rows}</ul>
+      <p class="target">${Math.round(mealTotal.kcal)} קל׳ · חלבון ${Math.round(mealTotal.p)} · פחמימה ${Math.round(mealTotal.c)} · שומן ${Math.round(mealTotal.f)}</p>
+      <button class="copy-btn" onclick="menuToDiary(${mi})">➕ הוסף ליומן של היום</button>
+    </div>`;
+  });
+
+  box.innerHTML = `<div class="result-box">
+      <p>סה״כ בתפריט: <b>${Math.round(dayTotal.kcal)}</b> מתוך ${Math.round(target.kcal)} קל׳</p>
+      <p class="target">חלבון ${Math.round(dayTotal.p)}/${Math.round(target.p)} · פחמימה ${Math.round(dayTotal.c)}/${Math.round(target.c)} · שומן ${Math.round(dayTotal.f)}/${Math.round(target.f)}</p>
+    </div>` + html;
+}
+
+// 🔄 החלפת מאכל באחר מאותה קבוצה
+function swapFood(mealIndex, group) {
+  const data = loadData();
+  const menu = getMenu(data);
+  const list = menuOptions(group, menu.types[mealIndex]);
+  const current = list.findIndex(f => f.name === menu.picks[mealIndex][group]);
+  menu.picks[mealIndex][group] = list[(current + 1) % list.length].name;
+  saveData(data);
+  renderMenu();
+}
+
+// 🥛/🥩 החלפת סוג הארוחה
+function toggleMealType(mealIndex) {
+  const data = loadData();
+  const menu = getMenu(data);
+  const type = menu.types[mealIndex] === "meat" ? "dairy" : "meat";
+  menu.types[mealIndex] = type;
+
+  // אם מאכל כבר לא מתאים לסוג החדש - מחליפים אותו
+  ["protein", "carb", "fat"].forEach(g => {
+    const list = menuOptions(g, type);
+    if (!list.some(f => f.name === menu.picks[mealIndex][g])) {
+      menu.picks[mealIndex][g] = list[0].name;
+    }
+  });
+  saveData(data);
+  renderMenu();
+}
+
+// 🎲 תפריט חדש
+document.getElementById("newMenuBtn").addEventListener("click", () => {
+  const data = loadData();
+  const menu = getMenu(data);
+  menu.picks = menu.types.map(t => randomPicks(t));
+  saveData(data);
+  renderMenu();
+});
+
+// אחרי לחיצה על "חשב" - מעדכנים גם את התפריט
+document.getElementById("calcBtn").addEventListener("click", renderMenu);
+
+// ➕ הוספת ארוחה מהתפריט ליומן של היום
+function menuToDiary(mealIndex) {
+  const target = getTargets();
+  if (!target) return;
+  const data = loadData();
+  const menu = getMenu(data);
+  const items = buildMeal(mealIndex, target, menu.types[mealIndex], menu.picks[mealIndex]);
+  const day = getDay(data, todayISO());
+
+  items.filter(it => it.grams > 0).forEach(it => {
+    const v = calcFood(it.food, it.grams);
+    day.items.push({
+      meal: MEALS[mealIndex], name: it.food.name, grams: it.grams,
+      kcal: v.kcal, p: v.p, c: v.c, f: v.f
+    });
+  });
+  saveData(data);
+  alertMsg("✅ " + MEALS[mealIndex] + " נוספה ליומן של היום");
+}
+
+function alertMsg(text) {
+  document.getElementById("menuMsg").textContent = text;
+}
+// ===== 22. טיימר מנוחה =====
+const REST_OPTIONS = [60, 90, 120, 180];   // אפשרויות בשניות
+let restEnd = 0;
+let restInterval = null;
+let audioCtx = null;
+
+function getRestSeconds() {
+  return Number(localStorage.getItem("fitness_rest")) || 90;
+}
+
+function timeText(sec) {
+  return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+}
+
+// כפתורי בחירת זמן המנוחה בלשונית האימון
+function renderRestPicker() {
+  const box = document.getElementById("restPicker");
+  const hasTimer = TIMER_USERS.includes(USER);
+  box.style.display = hasTimer ? "" : "none";
+  document.getElementById("quickTimer").style.display = hasTimer ? "" : "none";
+  box.innerHTML = "⏱️";
+  REST_OPTIONS.forEach(sec => {
+    const b = document.createElement("button");
+    b.className = "rest-btn" + (sec === getRestSeconds() ? " active" : "");
+    b.textContent = timeText(sec);
+    b.addEventListener("click", () => {
+      localStorage.setItem("fitness_rest", sec);
+      renderRestPicker();
+      startRest(sec);
+    });
+    box.appendChild(b);
+  });
+  document.getElementById("quickTimer").textContent = "⏱️ " + timeText(getRestSeconds());
+}
+
+// כפתור טיימר קבוע (בפינה) - מפעיל לפי הזמן שנבחר
+document.getElementById("quickTimer").addEventListener("click", () => {
+  startRest(getRestSeconds());
+});
+
+// באייפון צריך "להפעיל" את הצליל בלחיצה של המשתמש
+function unlockAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+}
+
+// צפצוף: 3 ביפים
+function beep() {
+  if (!audioCtx) return;
+  [0, 0.4, 0.8].forEach(t => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.frequency.value = 880;
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    const start = audioCtx.currentTime + t;
+    gain.gain.setValueAtTime(0.4, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.3);
+    osc.start(start);
+    osc.stop(start + 0.3);
+  });
+}
+
+function startRest(seconds) {
+  if (!TIMER_USERS.includes(USER)) return;   // משתמש בלי טיימר
+  unlockAudio();
+  restEnd = Date.now() + seconds * 1000;
+  document.getElementById("restTimer").classList.add("show");
+  clearInterval(restInterval);
+  restInterval = setInterval(tickRest, 250);
+  tickRest();
+}
+
+function tickRest() {
+  const left = Math.max(0, Math.round((restEnd - Date.now()) / 1000));
+  document.getElementById("restTime").textContent = timeText(left);
+
+  if (left === 0) {
+    clearInterval(restInterval);
+    restInterval = null;
+    beep();
+    showRestBanner();
+    document.getElementById("restTime").textContent = "💪 סט הבא!";
+    setTimeout(() => {
+      if (!restInterval) document.getElementById("restTimer").classList.remove("show");
+    }, 4000);
+  }
+}
+
+// הוספה/הורדה של 15 שניות
+function addRest(sec) {
+  if (!restInterval) {
+    if (sec > 0) startRest(sec);   // הטיימר נגמר? +15 מתחיל אותו מחדש
+    return;
+  }
+  restEnd = Math.max(Date.now(), restEnd + sec * 1000);
+  tickRest();
+}
+
+function stopRest() {
+  clearInterval(restInterval);
+  restInterval = null;
+  document.getElementById("restTimer").classList.remove("show");
+}
+
+// הודעה מתפרצת בסוף המנוחה
+const REST_MESSAGES = [
+  "המנוחה נגמרה – יאללה לסט הבא!",
+  "סט נוסף מחכה 💪",
+  "הגוף מוכן – ממשיכים!",
+  "עוד סט אחד קרוב יותר ליעד 🔥"
+];
+
+function showRestBanner() {
+  const text = REST_MESSAGES[Math.floor(Math.random() * REST_MESSAGES.length)];
+  document.getElementById("restBannerText").textContent = text;
+  document.getElementById("restBanner").classList.add("show");
+}
+
+function closeRestBanner() {
+  document.getElementById("restBanner").classList.remove("show");
+}
+
+// ===== 23. עריכת התוכנית מתוך האפליקציה =====
+let editWorkout = null;
+let editorOpen = false;
+
+document.getElementById("editProgramBtn").addEventListener("click", () => {
+  if (editorOpen) {
+    setupWorkoutTab();   // סוגר את העריכה ומרענן את האימונים
+  } else {
+    openEditor();
+  }
+});
+
+function openEditor() {
+  editorOpen = true;
+  editWorkout = Object.keys(getProgram())[0] || null;
+  document.getElementById("editProgramBtn").textContent = "✅ סיום עריכה";
+  renderEditor();
+}
+
+function closeEditor() {
+  editorOpen = false;
+  document.getElementById("programEditor").innerHTML = "";
+}
+
+function renderEditor() {
+  const box = document.getElementById("programEditor");
+  const program = getProgram();
+  const exList = getExercises();
+
+  // לשוניות האימונים + כפתור אימון חדש
+  let tabs = "";
+  Object.keys(program).forEach(k => {
+    tabs += `<button class="pick ${k === editWorkout ? "active" : ""}" onclick="selectEditWorkout('${k}')">${k}</button>`;
+  });
+  tabs += `<button class="pick" onclick="addWorkout()">➕ אימון</button>`;
+
+  // רשימת התרגילים באימון שנבחר
+  let list = "";
+  if (editWorkout) {
+    const links = getLinks()[editWorkout] || [];
+    const canLink = SUPERSET_USERS.includes(USER);
+    program[editWorkout].forEach((name, i) => {
+      const last = i === program[editWorkout].length - 1;
+      const linkBtn = (canLink && !last)
+        ? `<button class="del" onclick="toggleLinkPermanent(${i})">${links.includes(name) ? "🔗" : "⛓️‍💥"}</button>`
+        : "";
+      list += `<li>
+        <span><b>${i + 1}. ${name}</b>${links.includes(name) && !last ? " 🔗" : ""}<br><small class="target">${targetText(exList[name] || {})}</small></span>
+        <span>
+          ${linkBtn}
+          <button class="del" onclick="moveExercise(${i}, -1)">⬆️</button>
+          <button class="del" onclick="moveExercise(${i}, 1)">⬇️</button>
+          <button class="del" onclick="removeExercise(${i})">🗑</button>
+        </span>
+      </li>`;
+    });
+  }
+
+  let options = "";
+  Object.keys(exList).forEach(n => options += `<option value="${n}">`);
+
+  // קבוצות השרירים הקיימות (להשלמה אוטומטית)
+  let groups = "";
+  [...new Set(Object.values(exList).map(e => e.group).filter(g => g))].forEach(g => groups += `<option value="${g}">`);
+
+  const reset = DEFAULTS[USER]
+    ? `<button class="danger" onclick="resetProgram()">↩️ חזרה לתוכנית המקורית</button>`
+    : "";
+
+  if (!editWorkout) {
+    box.innerHTML = `<div class="workout-picker">${tabs}</div>
+      <p class="target">לחץ ➕ אימון כדי ליצור אימון ראשון</p>${reset}`;
+    return;
+  }
+
+  box.innerHTML = `
+    <div class="workout-picker">${tabs}</div>
+    <ul class="edit-list">${list || "<li class='target'>אין עדיין תרגילים באימון הזה</li>"}</ul>
+
+    <h3 class="sub">➕ הוספת תרגיל לאימון ${editWorkout}</h3>
+    <input type="text" id="newExName" list="exNames" placeholder="שם התרגיל">
+    <datalist id="exNames">${options}</datalist>
+    <div class="sets">
+      <input type="number" id="newExSets" placeholder="סטים (3)">
+      <input type="number" id="newExMin" placeholder="מינימום">
+      <input type="number" id="newExMax" placeholder="מקסימום">
+      <input type="number" id="newExStep" step="0.25" placeholder="עלייה בק״ג">
+    </div>
+    <select id="newExUnit">
+      <option value="">נמדד בחזרות</option>
+      <option value="sec">נמדד בשניות</option>
+    </select>
+    <input type="text" id="newExGroup" list="exGroups" placeholder="קבוצת שרירים (בשביל 🔄 החלפה)">
+    <datalist id="exGroups">${groups}</datalist>
+    <input type="text" id="newExNote" placeholder="הערה (לא חובה), למשל: משקל לכל צד">
+    <p class="target">מינימום ריק = "כמה שיותר עד היעד". שניהם ריקים = מקסימום חזרות בלי יעד.<br>
+    בחירת תרגיל קיים מהרשימה ממלאת את הנתונים שלו, ואפשר לשנות אותם.</p>
+    <button onclick="addExercise()">שמור תרגיל באימון</button>
+    <p class="msg" id="editMsg"></p>
+
+    <button class="danger" onclick="deleteWorkout()">🗑 מחק את אימון ${editWorkout}</button>
+    ${reset}
+  `;
+
+  // בחירת תרגיל קיים - ממלאים את הנתונים שלו
+  document.getElementById("newExName").addEventListener("input", () => {
+    const ex = exList[document.getElementById("newExName").value.trim()];
+    if (!ex) return;
+    document.getElementById("newExSets").value = ex.sets || "";
+    document.getElementById("newExMin").value = ex.min || "";
+    document.getElementById("newExMax").value = ex.max || "";
+    document.getElementById("newExStep").value = ex.step || "";
+    document.getElementById("newExUnit").value = ex.unit || "";
+    document.getElementById("newExGroup").value = ex.group || "";
+    document.getElementById("newExNote").value = ex.note || "";
+  });
+}
+
+// 🔗 סופר-סט קבוע בתוכנית: התרגיל מחובר לתרגיל שאחריו
+function toggleLinkPermanent(i) {
+  const data = loadData();
+  if (!data.links) data.links = {};
+  if (!data.links[editWorkout]) data.links[editWorkout] = [];
+  const name = getProgram()[editWorkout][i];
+  const list = data.links[editWorkout];
+  if (list.includes(name)) data.links[editWorkout] = list.filter(n => n !== name);
+  else list.push(name);
+  saveData(data);
+  renderEditor();
+}
+
+function selectEditWorkout(k) {
+  editWorkout = k;
+  renderEditor();
+}
+
+function addWorkout() {
+  const program = getProgram();
+  const exList = getExercises();
+  const next = "ABCDEFGH".split("").find(l => !program[l]);
+  if (!next) return;
+  program[next] = [];
+  saveProgram(program, exList);
+  editWorkout = next;
+  renderEditor();
+}
+
+function deleteWorkout() {
+  if (!confirm("למחוק את אימון " + editWorkout + "? (ההיסטוריה של התרגילים נשמרת)")) return;
+  const program = getProgram();
+  const exList = getExercises();
+  delete program[editWorkout];
+  saveProgram(program, exList);
+  editWorkout = Object.keys(program)[0] || null;
+  renderEditor();
+}
+
+function moveExercise(i, dir) {
+  const program = getProgram();
+  const exList = getExercises();
+  const list = program[editWorkout];
+  const j = i + dir;
+  if (j < 0 || j >= list.length) return;
+  const temp = list[i];
+  list[i] = list[j];
+  list[j] = temp;
+  saveProgram(program, exList);
+  renderEditor();
+}
+
+function removeExercise(i) {
+  const program = getProgram();
+  const exList = getExercises();
+  program[editWorkout].splice(i, 1);
+  saveProgram(program, exList);
+  renderEditor();
+}
+
+function addExercise() {
+  const name = document.getElementById("newExName").value.trim();
+  const min = Number(document.getElementById("newExMin").value) || null;
+  const max = Number(document.getElementById("newExMax").value) || null;
+  const step = Number(document.getElementById("newExStep").value) || 0;
+  const sets = Number(document.getElementById("newExSets").value) || 3;
+  const unit = document.getElementById("newExUnit").value || null;
+  const group = document.getElementById("newExGroup").value.trim() || null;
+  const note = document.getElementById("newExNote").value.trim() || null;
+  const msg = document.getElementById("editMsg");
+
+  if (!name) {
+    msg.textContent = "⚠️ צריך לכתוב שם תרגיל";
+    return;
+  }
+  if (min && max && min > max) {
+    msg.textContent = "⚠️ המינימום גדול מהמקסימום";
+    return;
+  }
+
+  const program = getProgram();
+  const exList = getExercises();
+  // שומרים על נתונים קיימים (כמו משקל התחלתי) ומעדכנים את מה ששונה
+  exList[name] = Object.assign({}, exList[name], {
+    min: min, max: max, step: step, sets: sets, unit: unit, group: group, note: note
+  });
+  if (!program[editWorkout].includes(name)) program[editWorkout].push(name);
+  saveProgram(program, exList);
+  renderEditor();
+  document.getElementById("editMsg").textContent = "✅ " + name + " נשמר באימון " + editWorkout;
+}
+
+function resetProgram() {
+  if (!confirm("לחזור לתוכנית המקורית? השינויים בתוכנית יימחקו (ההיסטוריה נשמרת)")) return;
+  const data = loadData();
+  delete data.program;
+  delete data.exercises;
+  saveData(data);
+  editWorkout = Object.keys(getProgram())[0];
+  renderEditor();
+}
+
+// ===== 24. הוספת פלנק סטטי לתוכנית של עומרי (פעם אחת) =====
+function ensurePlank() {
+  const key = "fitness_omri";
+  const data = JSON.parse(localStorage.getItem(key));
+  if (!data || !data.program || data.plankAdded) return;
+  if (!data.exercises) data.exercises = copy(DEFAULT_EXERCISES);
+  data.exercises["פלנק סטטי"] = copy(DEFAULT_EXERCISES["פלנק סטטי"]);
+  Object.keys(data.program).forEach(k => {
+    if (!data.program[k].includes("פלנק סטטי")) data.program[k].push("פלנק סטטי");
+  });
+  data.plankAdded = true;
+  localStorage.setItem(key, JSON.stringify(data));
+}
+
+// ===== 25. סטטיסטיקות ומעקב (רק לעומרי) =====
+// האימון הבא, זמן אימון, לוח שנה ורצף, נפח שבועי, זיהוי תקיעות,
+// ממוצע משקל שבועי וסיכום קלוריות שבועי
+const STATS_USERS = ["omri"];
+
+function hasStats() {
+  return STATS_USERS.includes(USER);
+}
+
+// "1.12.2026" -> תאריך
+function parseHe(d) {
+  const p = d.split(".").map(Number);
+  return new Date(p[2], p[1] - 1, p[0]);
+}
+
+// תאריך -> "1.12.2026"
+function toHe(date) {
+  return date.getDate() + "." + (date.getMonth() + 1) + "." + date.getFullYear();
+}
+
+// תחילת השבוע (יום ראשון)
+function weekStart(date) {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - d.getDay());
+  return d;
+}
+
+// כל הימים שבהם התאמנת
+function workoutDays(data) {
+  const days = new Set();
+  Object.values(data.logs).forEach(logs => logs.forEach(l => days.add(l.date)));
+  return days;
+}
+
+// ----- 👉 האימון הבא -----
+function nextWorkoutLetter() {
+  const data = loadData();
+  const keys = Object.keys(getProgram()).filter(k => k !== "בטן");
+  if (!keys.length) return null;
+  const lw = data.lastWorkout;
+  if (!lw || !keys.includes(lw.letter)) return keys[0];
+  if (lw.date === todayHe()) return lw.letter;            // באמצע האימון של היום
+  return keys[(keys.indexOf(lw.letter) + 1) % keys.length];
+}
+
+// ----- ⏱️ זמן אימון -----
+let sessionInterval = null;
+
+function getSession() {
+  return (loadData().sessions || {})[todayHe()] || null;
+}
+
+function startSession(letter) {
+  const data = loadData();
+  if (!data.sessions) data.sessions = {};
+  data.sessions[todayHe()] = { letter: letter, start: Date.now(), end: null };
+  saveData(data);
+  renderWorkout(letter);
+}
+
+function finishSession(letter) {
+  const data = loadData();
+  const s = data.sessions && data.sessions[todayHe()];
+  if (!s) return;
+  s.end = Date.now();
+  s.done = true;
+  saveData(data);
+  renderWorkout(letter);
+}
+
+// בכל שמירה: האימון האחרון + זמן הסיום מתעדכנים
+function recordSession(letter) {
+  const data = loadData();
+  data.lastWorkout = { letter: letter, date: todayHe() };
+  if (!data.sessions) data.sessions = {};
+  const s = data.sessions[todayHe()];
+  if (!s) data.sessions[todayHe()] = { letter: letter, start: Date.now(), end: Date.now() };
+  else if (!s.done) s.end = Date.now();
+  saveData(data);
+}
+
+function minutesText(ms) {
+  return Math.max(1, Math.round(ms / 60000)) + " דק׳";
+}
+
+// השורה שמופיעה בראש האימון
+function sessionHtml(letter) {
+  clearInterval(sessionInterval);
+  const next = nextWorkoutLetter();
+  const lw = loadData().lastWorkout;
+  let html = "";
+  if (next && lw && lw.date !== todayHe()) {
+    html += `<p>👉 האימון הבא בתור: <b>${next}</b> <span class="target">(אחרון: ${lw.letter} ב-${lw.date})</span></p>`;
+  }
+
+  const s = getSession();
+  if (!s) {
+    html += `<button class="swap-btn" onclick="startSession('${letter}')">▶️ התחלתי אימון</button>`;
+  } else if (s.done) {
+    html += `<p>✅ האימון הסתיים: <b>${minutesText(s.end - s.start)}</b></p>`;
+  } else {
+    html += `<p>⏱️ באימון: <b id="sessionTime">${minutesText(Date.now() - s.start)}</b>
+      <button class="swap-btn" onclick="finishSession('${letter}')">⏹️ סיימתי</button></p>`;
+    sessionInterval = setInterval(() => {
+      const el = document.getElementById("sessionTime");
+      if (el) el.textContent = minutesText(Date.now() - s.start);
+    }, 30000);
+  }
+  return html;
+}
+
+// ----- ⚠️ זיהוי תקיעות -----
+function stuckText(name) {
+  const logs = getLogs(name);
+  if (logs.length < 3) return "";
+  const last3 = logs.slice(-3);
+  const noProgress = score(last3[2]) <= score(last3[0]);
+  const allHard = last3.every(l => (l.difficulty || 0) >= 9);
+  if (noProgress && allHard) {
+    return "⚠️ תקוע: 3 אימונים בלי התקדמות ועם קושי גבוה. הצעה: להוריד כ-10% במשקל ולבנות מחדש, או שבוע קל";
+  }
+  if (noProgress) {
+    return "⚠️ אין התקדמות ב-3 האימונים האחרונים. הצעה: להוריד כ-10% במשקל ולטפס שוב, או לשנות סדר תרגילים";
+  }
+  return "";
+}
+
+// ----- 📅 לוח שנה, רצף ונפח שבועי (בלשונית ההיסטוריה) -----
+let calOffset = 0;   // 0 = החודש הנוכחי, -1 = חודש קודם
+
+function moveCalendar(dir) {
+  calOffset += dir;
+  renderDashboard();
+}
+
+// כמה שבועות ברצף עם 3 אימונים ומעלה
+function streakWeeks(days) {
+  const count = {};
+  days.forEach(d => {
+    const k = weekStart(parseHe(d)).getTime();
+    count[k] = (count[k] || 0) + 1;
+  });
+  let streak = 0;
+  let week = weekStart(new Date());
+  if ((count[week.getTime()] || 0) < 3) week.setDate(week.getDate() - 7);   // השבוע עוד לא נגמר
+  while ((count[week.getTime()] || 0) >= 3) {
+    streak++;
+    week.setDate(week.getDate() - 7);
+  }
+  return streak;
+}
+
+// סטים לכל קבוצת שרירים בשבוע מסוים
+function weeklyVolume(data, start) {
+  const end = new Date(start);
+  end.setDate(end.getDate() + 7);
+  const exList = getExercises();
+  const vol = {};
+  Object.keys(data.logs).forEach(name => {
+    const group = (exList[name] || {}).group || "אחר";
+    data.logs[name].forEach(l => {
+      const d = parseHe(l.date);
+      if (d >= start && d < end) vol[group] = (vol[group] || 0) + l.reps.filter(r => r > 0).length;
+    });
+  });
+  return vol;
+}
+
+function renderDashboard() {
+  const box = document.getElementById("weekDashboard");
+  if (!hasStats()) {
+    box.innerHTML = "";
+    return;
+  }
+  const data = loadData();
+  const days = workoutDays(data);
+  const thisWeek = weekStart(new Date());
+  const lastWeek = new Date(thisWeek);
+  lastWeek.setDate(lastWeek.getDate() - 7);
+
+  // השבוע: אימונים וזמן
+  const weekDays = [...days].filter(d => parseHe(d) >= thisWeek);
+  const sessions = data.sessions || {};
+  const weekMinutes = weekDays.reduce((sum, d) => {
+    const s = sessions[d];
+    return sum + (s && s.end ? (s.end - s.start) / 60000 : 0);
+  }, 0);
+
+  // לוח שנה
+  const ref = new Date();
+  ref.setDate(1);
+  ref.setMonth(ref.getMonth() + calOffset);
+  const monthName = ref.toLocaleDateString("he-IL", { month: "long", year: "numeric" });
+  let cells = "";
+  ["א", "ב", "ג", "ד", "ה", "ו", "ש"].forEach(d => cells += `<div class="cal-head">${d}</div>`);
+  for (let i = 0; i < ref.getDay(); i++) cells += "<div></div>";
+  const daysInMonth = new Date(ref.getFullYear(), ref.getMonth() + 1, 0).getDate();
+  for (let d = 1; d <= daysInMonth; d++) {
+    const date = new Date(ref.getFullYear(), ref.getMonth(), d);
+    const key = toHe(date);
+    const cls = (days.has(key) ? " done" : "") + (key === todayHe() ? " today" : "");
+    const s = sessions[key];
+    cells += `<div class="cal-day${cls}" title="${s ? s.letter : ""}">${d}</div>`;
+  }
+
+  // נפח שבועי
+  const volNow = weeklyVolume(data, thisWeek);
+  const volPrev = weeklyVolume(data, lastWeek);
+  const groups = [...new Set(Object.keys(volNow).concat(Object.keys(volPrev)))];
+  const volRows = groups.map(g => `<tr><td>${g}</td><td><b>${volNow[g] || 0}</b></td><td>${volPrev[g] || 0}</td></tr>`).join("");
+
+  // תקיעות
+  const stuck = Object.keys(data.logs)
+    .map(n => ({ n: n, t: stuckText(n) }))
+    .filter(x => x.t)
+    .map(x => `<li><b>${x.n}</b><br>${x.t}</li>`).join("");
+
+  box.innerHTML = `
+    <div class="result-box">
+      <p>📅 השבוע: <b>${weekDays.length}/3 אימונים</b>${weekMinutes ? " · " + Math.round(weekMinutes) + " דק׳" : ""}</p>
+      <p>🔥 רצף: <b>${streakWeeks(days)} שבועות</b> עם 3 אימונים ומעלה</p>
+      <div class="cal-nav">
+        <button class="swap-btn" onclick="moveCalendar(-1)">▶</button>
+        <b>${monthName}</b>
+        <button class="swap-btn" onclick="moveCalendar(1)">◀</button>
+      </div>
+      <div class="calendar">${cells}</div>
+    </div>
+    <div class="result-box">
+      <h3 class="sub">💪 סטים לכל שריר</h3>
+      <table>
+        <tr><th>שריר</th><th>השבוע</th><th>שבוע שעבר</th></tr>
+        ${volRows || "<tr><td colspan='3' class='target'>עוד אין אימונים</td></tr>"}
+      </table>
+    </div>
+    ${stuck ? `<div class="result-box"><h3 class="sub">⚠️ תרגילים תקועים</h3><ul class="notes-list">${stuck}</ul></div>` : ""}
+  `;
+}
+
+// ----- ⚖️ ממוצע משקל שבועי -----
+function avgWeight(body, fromIso, toIso) {
+  const list = body.filter(b => b.date >= fromIso && b.date <= toIso);
+  if (!list.length) return null;
+  return list.reduce((s, b) => s + b.weight, 0) / list.length;
+}
+
+function weeklyWeightHtml(body) {
+  if (!hasStats() || body.length < 2) return "";
+  const today = todayISO();
+  const now = avgWeight(body, shiftDate(today, -6), today);
+  const prev = avgWeight(body, shiftDate(today, -13), shiftDate(today, -7));
+  if (now === null) return "";
+  let text = `<p>📊 ממוצע 7 ימים: <b>${now.toFixed(1)} ק״ג</b>`;
+  if (prev !== null) {
+    const diff = now - prev;
+    text += ` (שבוע שעבר: ${prev.toFixed(1)}, <b class="${diff > 0 ? "up" : diff < 0 ? "down" : ""}">${diff > 0 ? "+" : ""}${diff.toFixed(2)}</b>)`;
+  }
+  return text + "</p>";
+}
+
+// קו ממוצע נע לגרף (ממוצע 7 הימים שלפני כל שקילה)
+function movingAverage(body) {
+  return body.map(b => {
+    const v = avgWeight(body, shiftDate(b.date, -6), b.date);
+    return Math.round(v * 10) / 10;
+  });
+}
+
+// ----- 🍽️ סיכום קלוריות שבועי -----
+function weeklyCaloriesHtml(dateIso, target) {
+  if (!hasStats() || !target) return "";
+  const data = loadData();
+  const start = weekStart(new Date(dateIso + "T12:00:00"));
+  const names = ["א", "ב", "ג", "ד", "ה", "ו", "ש"];
+  let cells = "";
+  let sumK = 0, sumP = 0, count = 0;
+
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start);
+    d.setDate(d.getDate() + i);
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    const iso = d.toISOString().slice(0, 10);
+    const day = data.diary && data.diary[iso];
+    let label = "-";
+    let cls = "";
+    if (day && day.cheat) {
+      label = "🍔";
+    } else if (day && day.items.length) {
+      const k = day.items.reduce((s, it) => s + it.kcal, 0);
+      sumK += k;
+      sumP += day.items.reduce((s, it) => s + it.p, 0);
+      count++;
+      label = Math.round(k);
+      cls = Math.abs(k - target.kcal) <= target.kcal * 0.1 ? " ok" : " off";
+    }
+    cells += `<div class="week-cell${cls}"><span>${names[i]}</span><b>${label}</b></div>`;
+  }
+
+  return `<div class="result-box">
+    <p>📊 השבוע: ${count ? `ממוצע <b>${Math.round(sumK / count)}</b> קל׳ ביום (יעד ${Math.round(target.kcal)}) · חלבון ${Math.round(sumP / count)} ג׳` : "עוד אין ימים רשומים"}</p>
+    <div class="week-row">${cells}</div>
+    <p class="target">בצבע = עד 10% מהיעד · 🍔 = יום צ׳יט (לא נספר)</p>
+  </div>`;
+}
+
+// ----- קבוצות שרירים לתרגילים של עומרי (בשביל הנפח השבועי) -----
+const OMRI_GROUPS = {
+  "מתח רחב": "גב", "מתח צר": "גב", "חתירה בעמידה": "גב", "פשיטות גב בכיסא רומי": "גב",
+  "לחיצת חזה בשיפוע נייטרלי": "חזה", "לחיצת חזה בשיפוע חיובי": "חזה", "לחיצת חזה בשיפוע שלילי": "חזה",
+  "פרפר בשיפוע נייטרלי": "חזה", "שכיבות סמיכה": "חזה",
+  "לאנצים (לכל רגל)": "רגליים", "תאומים במדרגה": "רגליים",
+  "לחיצת כתף": "כתפיים", "הרחקה לצדדים": "כתפיים", "כתף אחורית על ספסל": "כתפיים",
+  "כפיפת מרפקים": "יד קדמית", "פטישים": "יד קדמית",
+  "לחיצה צרפתית": "יד אחורית", "משקולת מאחורי הראש": "יד אחורית",
+  "פלנק סטטי": "בטן"
+};
+
+function ensureGroups() {
+  Object.keys(OMRI_GROUPS).forEach(n => {
+    if (DEFAULT_EXERCISES[n]) DEFAULT_EXERCISES[n].group = OMRI_GROUPS[n];
+  });
+  const key = "fitness_omri";
+  const data = JSON.parse(localStorage.getItem(key));
+  if (!data || !data.exercises) return;
+  Object.keys(data.exercises).forEach(n => {
+    if (!data.exercises[n].group && OMRI_GROUPS[n]) data.exercises[n].group = OMRI_GROUPS[n];
+  });
+  localStorage.setItem(key, JSON.stringify(data));
+}
+
+// ----- ✈️ עבודה בלי אינטרנט -----
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+// ===== 15. הפעלה כשהאפליקציה נפתחת =====
+ensurePlank();
+ensureGroups();
+cleanDuplicates();
+renderUserSwitch();
+setupWorkoutTab();
+renderFoods();
+renderRestPicker();
+showTab("workout");
