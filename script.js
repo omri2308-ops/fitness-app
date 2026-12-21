@@ -307,23 +307,29 @@ function slotSettings(letter, i) {
   return Object.assign({}, actual, { sets: setsOf(original) });
 }
 
-// 🔄 חלופות: אותה קבוצת שרירים, מהאימונים האחרים, ושעוד לא נמצאות באימון של היום
+// 🔄 חלופות: התרגילים החלופיים שהוגדרו לתרגיל (alts),
+// ותרגילים מאותה קבוצת שרירים מהאימונים האחרים - שעוד לא נמצאים באימון של היום
 function swapOptions(letter, i) {
   const program = getProgram();
   const exList = getExercises();
   const list = getTodayList(letter);
-  const group = (exList[list[i].orig] || {}).group;
-  if (!group) return [];
-
+  const original = exList[list[i].orig] || {};
   const used = list.map(x => x.name);
   const options = [];
-  Object.keys(program).forEach(k => {
-    if (k === letter) return;
-    program[k].forEach(n => {
-      const sameGroup = (exList[n] || {}).group === group;
-      if (sameGroup && !used.includes(n) && !options.includes(n)) options.push(n);
-    });
+
+  (original.alts || []).forEach(n => {
+    if (!used.includes(n) && !options.includes(n)) options.push(n);
   });
+
+  if (original.group) {
+    Object.keys(program).forEach(k => {
+      if (k === letter) return;
+      program[k].forEach(n => {
+        const sameGroup = (exList[n] || {}).group === original.group;
+        if (sameGroup && !used.includes(n) && !options.includes(n)) options.push(n);
+      });
+    });
+  }
   return options;
 }
 
@@ -1756,7 +1762,7 @@ document.getElementById("backupBtn").addEventListener("click", async () => {
 
 // ייבוא מגיבוי: בוחרים איזה משתמש מתוך הקובץ להכניס לחשבון שמוצג עכשיו
 let importBackup = null;
-const OLD_NAMES = { omri: "עומרי", wife: "איליי" };
+const OLD_NAMES = { omri: "עומרי", wife: "איליי", chen: "חן" };
 
 document.getElementById("restoreFile").addEventListener("change", e => {
   const file = e.target.files[0];
