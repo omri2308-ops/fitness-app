@@ -494,6 +494,65 @@ function saveWorkoutNote(letter) {
   document.getElementById("workoutNoteMsg").textContent = "✅ ההערה נשמרה";
 }
 
+// 🔥 שורת סט החימום: "סט חימום: 70 ק״ג × 10 חזרות"
+function warmLine(ex) {
+  if (!ex.warmW && !ex.warmR && !ex.warmup) return "";
+  let t = "🔥 סט חימום";
+  if (ex.warmW || ex.warmR) t += ": ";
+  if (ex.warmW) t += ex.warmW + " ק״ג";
+  if (ex.warmW && ex.warmR) t += " × ";
+  if (ex.warmR) t += ex.warmR + " חזרות";
+  return t;
+}
+
+function toggleExEdit(i) {
+  const box = document.getElementById("exEdit" + i);
+  box.style.display = box.style.display === "none" ? "" : "none";
+}
+
+// ✏️ המתאמן משנה בעצמו את טווח החזרות ואת סט החימום של תרגיל
+function saveExSettings(letter, i) {
+  const name = slotName(letter, i);
+  const exList = getExercises();
+  const old = exList[name] || {};
+  const min = Number(document.getElementById("em" + i).value) || null;
+  const max = Number(document.getElementById("ex" + i).value) || null;
+  if (min && max && min > max) {
+    alert("⚠️ המינימום גדול מהמקסימום");
+    return;
+  }
+  const warmW = Number(document.getElementById("ewk" + i).value) || null;
+  const warmR = Number(document.getElementById("ewr" + i).value) || null;
+  exList[name] = Object.assign({}, old, {
+    min: min,
+    max: max,
+    warmW: warmW,
+    warmR: warmR,
+    warmup: !!(warmW || warmR)
+  });
+  const data = loadData();
+  data.exercises = exList;
+  saveData(data);
+  renderWorkout(letter);
+}
+
+// תרגילים ישנים שבהם החימום נכתב בהערה ("🔥 סט חימום: 70 ק״ג") - מעבירים לשדות מסודרים
+function normalizeWarmups() {
+  const data = loadData();
+  if (!data.exercises) return;
+  let changed = false;
+  Object.values(data.exercises).forEach(ex => {
+    if (!ex.note || !/חימום/.test(ex.note)) return;
+    const m = ex.note.match(/חימום:?\s*([\d.]+)/);
+    if (m && !ex.warmW) ex.warmW = Number(m[1]);
+    ex.warmup = true;
+    // מוחקים את החלק של החימום מההערה
+    ex.note = ex.note.split("·").map(x => x.trim()).filter(x => !/חימום/.test(x)).join(" · ") || null;
+    changed = true;
+  });
+  if (changed) saveData(data);
+}
+
 function renderWorkout(letter) {
   if (sw) {
     clearInterval(sw.interval);
@@ -536,22 +595,14 @@ function renderWorkout(letter) {
       if (swapped) chips += `<button class="chip" onclick="pickSwap('${letter}', ${i}, -1)">↩️ חזרה ל${item.orig}</button>`;
       if (!chips) chips = "<p class='target'>אין חלופה מאותה קבוצת שרירים באימון השני. אפשר להסיר ➖ ולהוסיף תרגיל אחר למטה</p>";
       swapHtml = `<div class="swap-list chips" id="swap${i}">${chips}</div>`;
-      buttons = `<span>
-        <button class="swap-btn" onclick="toggleSwapList(${i})">🔄 החלף</button>
-        <button class="swap-btn" onclick="removeFromToday('${letter}', ${i})">➖</button>
-      </span>`;
+      buttons = `<button class="swap-btn" onclick="toggleSwapList(${i})">🔄 החלף</button>
+        <button class="swap-btn" onclick="removeFromToday('${letter}', ${i})">➖</button>`;
     }
 
     // שורת הסטים + שורת קושי לכל סט
     const startW = todayLog ? todayLog.weight : suggestedWeight(ex, last, pos);
-    // 🔥 סט חימום (לתרגילים עם חימום)
-    const hasWarm = ex.warmup || /חימום/.test(ex.note || "");
-    const lastWarm = todayLog && todayLog.warmup ? todayLog.warmup : (last && last.warmup ? last.warmup : null);
-    const warmRow = hasWarm ? `<div class="sets warm">
-        <span class="diff-label">🔥 חימום</span>
-        <input type="number" id="ww${i}" placeholder="ק״ג" value="${lastWarm ? lastWarm.w : ""}">
-        <input type="number" id="wr${i}" placeholder="חזרות" value="${todayLog && todayLog.warmup ? todayLog.warmup.r : ""}">
-      </div>` : "";
+    // 🔥 סט חימום - שורת טקסט בתחילת התרגיל
+    const warmText = warmLine(ex);
 
     let repInputs = `<input type="number" id="w${i}" placeholder="ק״ג" value="${startW}">`;
     let diffInputs = `<span class="diff-label">קושי</span>`;
@@ -578,16 +629,28 @@ function renderWorkout(letter) {
     card.innerHTML = `
       <div class="ex-head">
         <h3>${pos}. ${name}</h3>
-        ${buttons}
+        <span>
+          <button class="swap-btn" onclick="toggleExEdit(${i})">✏️</button>
+          ${buttons}
+        </span>
       </div>
       ${swapped ? `<p class="target">🔄 במקום: ${item.orig}</p>` : ""}
       ${swapHtml}
       <p class="target">${targetText(ex)}</p>
+      ${warmText ? `<p class="warm-line">${warmText}</p>` : ""}
+      <div class="ex-edit" id="exEdit${i}" style="display: none">
+        <div class="ex-edit-grid">
+          <label>מינימום חזרות<input type="number" id="em${i}" value="${ex.min || ""}" placeholder="כמה שיותר"></label>
+          <label>מקסימום חזרות<input type="number" id="ex${i}" value="${ex.max || ""}" placeholder="בלי יעד"></label>
+          <label>🔥 חימום – ק״ג<input type="number" id="ewk${i}" value="${ex.warmW || ""}" placeholder="בלי חימום"></label>
+          <label>🔥 חימום – חזרות<input type="number" id="ewr${i}" value="${ex.warmR || ""}" placeholder="-"></label>
+        </div>
+        <button onclick="saveExSettings('${letter}', ${i})">שמור</button>
+      </div>
       <p class="target">${recordText(name, ex)}</p>
       ${hasStats() && stuckText(name) ? `<p class="stuck">${stuckText(name)}</p>` : ""}
       <p class="tip">${recommendation(ex, last, pos)}</p>
       ${stopwatch}
-      ${warmRow}
       <div class="sets">${repInputs}</div>
       <div class="sets diffs">${diffInputs}</div>
       <input type="text" id="n${i}" placeholder="📝 הערה לתרגיל (לא חובה)" value="${todayLog && todayLog.note ? todayLog.note : ""}">
@@ -3297,6 +3360,7 @@ async function startApp() {
 // מציג את האפליקציה של המשתמש הנוכחי
 function initUserView() {
   ensureGroups();
+  normalizeWarmups();
   ensurePlank();
   cleanDuplicates();
   renderUserSwitch();

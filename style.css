@@ -817,3 +817,30 @@ textarea:focus { outline: none; border-color: #f2dec3; }
 }
 .tab .secondary-btn:hover { background: #252932; }
 #diaryPreview .chip { margin-top: 6px; }
+
+/* ===== תיקון: תווית "קושי" לא נדרסת ===== */
+.diff-label { flex: 0 0 46px; }
+
+/* ===== שורת סט חימום ===== */
+.warm-line {
+  font-size: 14px;
+  color: #f2dec3;
+  margin: 4px 0;
+}
+
+/* ===== עריכת תרגיל (✏️) ===== */
+.ex-head span { display: flex; gap: 6px; flex-shrink: 0; }
+.ex-edit {
+  background: #1a1d24;
+  border-radius: 10px;
+  padding: 10px;
+  margin: 8px 0;
+}
+.ex-edit-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ex-edit-grid label { margin: 0; font-size: 12px; }
+.ex-edit-grid input { margin: 4px 0 0; padding: 10px; background: #252932; }
+.ex-edit button { margin-top: 8px; }
