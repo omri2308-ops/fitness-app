@@ -1,13 +1,15 @@
 // ===== עבודה בלי אינטרנט =====
 // כשיש אינטרנט - טוענים את הגרסה החדשה ושומרים עותק.
 // כשאין (או שהקליטה איטית מ-4 שניות) - משתמשים בעותק השמור.
-const CACHE = "fitness-app-v1";
+// הבקשות לענן (Supabase) לא עוברות פה - הן תמיד ישירות לשרת.
+const CACHE = "fitness-app-v2";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
+  if (new URL(e.request.url).hostname.endsWith("supabase.co")) return;
   e.respondWith(networkFirst(e.request));
 });
 

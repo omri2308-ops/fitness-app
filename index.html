@@ -164,16 +164,47 @@
     <div id="historyContent"></div>
 
     <div class="result-box backup-box">
-      <h3 class="sub">💾 גיבוי ושחזור</h3>
-      <p class="target">הגיבוי כולל את הנתונים של כל המשתמשים</p>
+      <h3 class="sub">💾 גיבוי וייבוא</h3>
+      <p class="target">הנתונים נשמרים בענן אוטומטית. הגיבוי הוא שכבת ביטחון נוספת, וייבוא מכניס נתונים מקובץ גיבוי ישן</p>
       <button id="backupBtn">שמור גיבוי</button>
+      <button class="swap-btn device-import" onclick="importFromDevice()">📱 ייבוא מהנתונים הישנים בטלפון</button>
       <label class="restore-btn">
-        שחזר מגיבוי
+        ייבוא מקובץ גיבוי
         <input type="file" id="restoreFile" hidden>
       </label>
+      <div id="importChoose"></div>
       <p class="msg" id="backupMsg"></p>
     </div>
   </section>
+
+  <!-- מסך התחברות / הרשמה -->
+  <div id="authScreen" class="welcome">
+    <div class="welcome-box">
+      <h2>💪 מעקב אימונים</h2>
+      <div id="authForm">
+        <h3 id="authTitle" class="sub">🔐 התחברות</h3>
+        <input type="text" id="authName" placeholder="השם שלך">
+        <input type="email" id="authEmail" placeholder="מייל" autocomplete="email">
+        <input type="password" id="authPass" placeholder="סיסמה (לפחות 6 תווים)" autocomplete="current-password">
+        <button id="authGo" onclick="authSubmit()">כניסה</button>
+        <p class="msg" id="authMsg"></p>
+        <button id="authSwitch" class="welcome-close" onclick="toggleAuthMode()">אין לך חשבון? הרשמה</button>
+      </div>
+      <div id="authBlocked" style="display: none">
+        <p>🚫 החשבון שלך חסום.<br>לפרטים פנה למנהל האפליקציה.</p>
+        <button class="welcome-close" onclick="logout()">יציאה</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 👑 פאנל מאסטר -->
+  <div id="adminPanel" class="welcome">
+    <div class="welcome-box admin-box">
+      <h2>👑 ניהול משתמשים</h2>
+      <div id="adminList"></div>
+      <button class="welcome-close" onclick="closeAdmin()">סגירה</button>
+    </div>
+  </div>
 
   <!-- טיימר מנוחה -->
   <div id="restTimer" class="rest-timer">
@@ -208,6 +239,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="script.js"></script>
 </body>
 </html>

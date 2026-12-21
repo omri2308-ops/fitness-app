@@ -1,11 +1,13 @@
-// ===== 1. הגדרות ומשתמשים =====
-// כדי לשנות שם - מחליפים את הטקסט בתוך המירכאות
-const USERS = {
-  omri: "עומרי",
-  wife: "איליי"};
+// ===== 1. הגדרות, ענן ומשתמש מחובר =====
+// החיבור ל-Supabase (המפתח הזה ציבורי ובטוח - ההרשאות נאכפות בשרת)
+const SUPABASE_URL = "https://fzvvwmhlgxdfmivfsjki.supabase.co";
+const SUPABASE_KEY = "sb_publishable_ohHtg61qPFmAzW86O2o4ZA_DPmi4V1q";
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-// מי המשתמש הפעיל (האפליקציה זוכרת מי השתמש אחרון)
-let USER = localStorage.getItem("currentUser") || "omri";
+let USER = null;          // המשתמש שהאפליקציה מציגה עכשיו (id)
+let MY_ID = null;         // המשתמש המחובר. כשמאסטר צופה במשתמש אחר - USER שונה ממנו
+let MY_PROFILE = null;    // { name, role, blocked }
+let USERS = {};           // שמות לתצוגה
 let currentTab = "workout";
 
 // ===== 2. רשימת התרגילים (ברירת המחדל של עומרי) =====
@@ -82,11 +84,27 @@ const DEFAULTS = {
 };
 
 // למי יש אימון גמיש: 🔄 החלפה, ➖ הסרה ו-➕ הוספה של תרגילים לאותו יום
-const FLEX_USERS = ["wife"];
+// ההגדרות של המשתמש (נשמרות עם הנתונים שלו):
+// template = התוכנית ההתחלתית ("omri" / "wife"), simple = בלי טיימר/סטטיסטיקות, flex = החלפת תרגילים
+function userSettings() {
+  return loadData().settings || {};
+}
 
-// למי יש טיימר מנוחה (ולמי יש סופר-סטים)
-const TIMER_USERS = ["omri"];
-const SUPERSET_USERS = ["omri"];
+function isFlex() {
+  return !!userSettings().flex;
+}
+
+function isSimple() {
+  return !!userSettings().simple;
+}
+
+function hasTimer() {
+  return !isSimple();
+}
+
+function hasSupersets() {
+  return !isSimple();
+}
 
 function copy(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -98,20 +116,24 @@ function loadData() {
 }
 
 function saveData(data) {
+  data.savedAt = Date.now();
   localStorage.setItem("fitness_" + USER, JSON.stringify(data));
+  schedulePush();   // שמירה גם בענן
 }
 
 // התוכנית של המשתמש: אם נערכה - מהזיכרון, אחרת ברירת המחדל
 function getProgram() {
   const data = loadData();
   if (data.program) return data.program;
-  return DEFAULTS[USER] ? copy(DEFAULTS[USER].program) : {};
+  const t = (data.settings || {}).template;
+  return DEFAULTS[t] ? copy(DEFAULTS[t].program) : {};
 }
 
 function getExercises() {
   const data = loadData();
   if (data.exercises) return data.exercises;
-  return DEFAULTS[USER] ? copy(DEFAULTS[USER].exercises) : {};
+  const t = (data.settings || {}).template;
+  return DEFAULTS[t] ? copy(DEFAULTS[t].exercises) : {};
 }
 
 function saveProgram(program, exList) {
@@ -432,8 +454,8 @@ function renderWorkout(letter) {
   }
   const list = document.getElementById("exerciseList");
   list.innerHTML = "";
-  const flex = FLEX_USERS.includes(USER);
-  const supersets = SUPERSET_USERS.includes(USER);
+  const flex = isFlex();
+  const supersets = hasSupersets();
   const today = getTodayList(letter);
 
   // סיכום הנפח של היום
@@ -609,17 +631,14 @@ function addLog(name, weight, reps, diffs, extra) {
 
 // ניקוי: אם יש כמה רישומים באותו יום - נשאר רק האחרון
 function cleanDuplicates() {
-  Object.keys(USERS).forEach(u => {
-    const key = "fitness_" + u;
-    const data = JSON.parse(localStorage.getItem(key));
-    if (!data || !data.logs) return;
-    Object.keys(data.logs).forEach(name => {
-      const byDate = {};
-      data.logs[name].forEach(l => byDate[l.date] = l);
-      data.logs[name] = Object.values(byDate);
-    });
-    localStorage.setItem(key, JSON.stringify(data));
+  const data = loadData();
+  if (!data.logs) return;
+  Object.keys(data.logs).forEach(name => {
+    const byDate = {};
+    data.logs[name].forEach(l => byDate[l.date] = l);
+    data.logs[name] = Object.values(byDate);
   });
+  localStorage.setItem("fitness_" + USER, JSON.stringify(data));
 }
 
 function saveExercise(letter, i) {
@@ -641,7 +660,7 @@ function saveExercise(letter, i) {
   }
 
   // סופר-סט: אם התרגיל מחובר לבא אחריו - בלי מנוחה, ישר לתרגיל הבא
-  const supersets = SUPERSET_USERS.includes(USER);
+  const supersets = hasSupersets();
   const linkedNext = supersets && isLinked(letter, i);
   const linkedPrev = supersets && i > 0 && isLinked(letter, i - 1);
 
@@ -1204,17 +1223,21 @@ document.getElementById("freeSave").addEventListener("click", () => {
   renderFreeWorkout();
 });
 
-// ===== 14. החלפת משתמש =====
+// ===== 14. שורת המשתמש: מי מחובר, יציאה, ניהול =====
 function renderUserSwitch() {
   const box = document.getElementById("userSwitch");
-  box.innerHTML = "";
-  Object.keys(USERS).forEach(id => {
-    const b = document.createElement("button");
-    b.textContent = USERS[id];
-    if (id === USER) b.classList.add("active");
-    b.addEventListener("click", () => switchUser(id));
-    box.appendChild(b);
-  });
+  const viewing = USER !== MY_ID;
+  box.innerHTML = `
+    <div class="account-bar">
+      <span>👤 <b>${viewing ? "👀 " + (USERS[USER] || "") : (MY_PROFILE ? MY_PROFILE.name : "")}</b>
+        <span id="syncState" class="target"></span></span>
+      <span class="account-actions">
+        ${viewing ? `<button onclick="viewAsUser(MY_ID)">↩️ חזרה אליי</button>` : ""}
+        ${MY_PROFILE && MY_PROFILE.role === "admin" ? `<button onclick="openAdmin()">👑 ניהול</button>` : ""}
+        <button onclick="logout()">יציאה</button>
+      </span>
+    </div>`;
+  showSyncState();
 }
 
 // מי שיש לו תוכנית - רואה אותה. מי שאין - אימון חופשי
@@ -1243,11 +1266,9 @@ function switchUser(id) {
   stopRest();
   closeRestBanner();
   USER = id;
-  localStorage.setItem("currentUser", id);
-  renderUserSwitch();
-  setupWorkoutTab();
-  showTab(currentTab);
+  initUserView();
 }
+
 // ===== 16. מאגר המזונות (ערכים ל-100 גרם) =====
 // group: protein / carb / fat / veg   kashrut: meat = בשרי, dairy = חלבי, parve = פרווה
 // kcal = קלוריות, p = חלבון, c = פחמימה, f = שומן (בגרמים, ל-100 גרם)
@@ -1293,7 +1314,12 @@ const kashrutLabels = { meat: "🥩", dairy: "🥛", parve: "" };
 
 // מזונות שהוספתם בעצמכם (משותפים לכל המשתמשים)
 function loadCustomFoods() {
-  return JSON.parse(localStorage.getItem("fitness_custom_foods")) || [];
+  return JSON.parse(localStorage.getItem("fitness_custom_foods_" + USER)) || [];
+}
+
+function saveCustomFoods(list) {
+  localStorage.setItem("fitness_custom_foods_" + USER, JSON.stringify(list));
+  schedulePush();
 }
 
 function allFoods() {
@@ -1573,7 +1599,7 @@ document.getElementById("newFoodSave").addEventListener("click", () => {
     f: Number(document.getElementById("newF").value) || 0,
     barcode: document.getElementById("newBarcode").value || null
   });
-  localStorage.setItem("fitness_custom_foods", JSON.stringify(custom));
+  saveCustomFoods(custom);
 
   ["newFoodName", "newKcal", "newP", "newC", "newF", "newBarcode"].forEach(id => {
     document.getElementById(id).value = "";
@@ -1680,7 +1706,7 @@ async function handleBarcode(code) {
         c: round1(n.carbohydrates_100g || 0),
         f: round1(n.fat_100g || 0)
       });
-      localStorage.setItem("fitness_custom_foods", JSON.stringify(custom));
+      saveCustomFoods(custom);
 
       showDiary();
       renderFoods();
@@ -1698,14 +1724,12 @@ async function handleBarcode(code) {
   document.getElementById("newFoodBox").open = true;
   document.getElementById("newFoodName").focus();
 }
-// ===== 19. גיבוי ושחזור =====
+// ===== 19. גיבוי וייבוא =====
 document.getElementById("backupBtn").addEventListener("click", async () => {
-  // אוספים את כל הנתונים של האפליקציה (של כל המשתמשים)
+  // הגיבוי כולל את הנתונים של המשתמש שמוצג עכשיו
   const backup = {};
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key.startsWith("fitness_")) backup[key] = localStorage.getItem(key);
-  }
+  backup["fitness_" + USER] = localStorage.getItem("fitness_" + USER) || "{}";
+  backup["fitness_custom_foods"] = JSON.stringify(loadCustomFoods());
 
   const fileName = "fitness-backup-" + todayISO() + ".json";
   const file = new File([JSON.stringify(backup)], fileName, { type: "application/json" });
@@ -1730,6 +1754,10 @@ document.getElementById("backupBtn").addEventListener("click", async () => {
   msg.textContent = "✅ הגיבוי ירד לתיקיית ההורדות";
 });
 
+// ייבוא מגיבוי: בוחרים איזה משתמש מתוך הקובץ להכניס לחשבון שמוצג עכשיו
+let importBackup = null;
+const OLD_NAMES = { omri: "עומרי", wife: "איליי" };
+
 document.getElementById("restoreFile").addEventListener("change", e => {
   const file = e.target.files[0];
   if (!file) return;
@@ -1738,15 +1766,8 @@ document.getElementById("restoreFile").addEventListener("change", e => {
 
   reader.onload = () => {
     try {
-      const backup = JSON.parse(reader.result);
-      const keys = Object.keys(backup).filter(k => k.startsWith("fitness_"));
-      if (keys.length === 0) {
-        msg.textContent = "⚠️ זה לא קובץ גיבוי של האפליקציה";
-        return;
-      }
-      if (!confirm("השחזור יחליף את הנתונים שיש עכשיו במכשיר. להמשיך?")) return;
-      keys.forEach(k => localStorage.setItem(k, backup[k]));
-      location.reload();   // טוענים מחדש עם הנתונים המשוחזרים
+      importBackup = JSON.parse(reader.result);
+      showImportChoices();
     } catch (err) {
       msg.textContent = "⚠️ לא הצלחתי לקרוא את הקובץ";
     }
@@ -1755,6 +1776,62 @@ document.getElementById("restoreFile").addEventListener("change", e => {
   reader.readAsText(file);
   e.target.value = "";
 });
+
+// הכפתורים: איזה משתמש מהגיבוי להכניס
+function showImportChoices() {
+  const msg = document.getElementById("backupMsg");
+  const users = Object.keys(importBackup).filter(k =>
+    k.startsWith("fitness_") && !k.startsWith("fitness_custom_foods") &&
+    !k.startsWith("fitness_pending") && !k.startsWith("fitness_profile") &&
+    !["fitness_rest", "fitness_users_extra", "fitness_last_user"].includes(k));
+  if (users.length === 0) {
+    msg.textContent = "⚠️ לא נמצאו נתונים לייבוא";
+    return;
+  }
+  document.getElementById("importChoose").innerHTML =
+    "<p>מה להכניס לחשבון שמוצג עכשיו?</p><div class='chips'>" + users.map(k => {
+      const id = k.replace("fitness_", "");
+      return `<button class="chip" onclick="doImport('${k}')">${OLD_NAMES[id] || "המשתמש מהגיבוי"}</button>`;
+    }).join("") + "</div>";
+}
+
+// 📱 ייבוא מהנתונים הישנים שנשארו בטלפון (מלפני ההתחברות)
+function importFromDevice() {
+  importBackup = {};
+  ["omri", "wife"].forEach(id => {
+    const v = localStorage.getItem("fitness_" + id);
+    if (v) importBackup["fitness_" + id] = v;
+  });
+  const foods = localStorage.getItem("fitness_custom_foods");
+  if (foods) importBackup["fitness_custom_foods"] = foods;
+  showImportChoices();
+}
+
+async function doImport(key) {
+  if (!confirm("הייבוא יחליף את הנתונים של החשבון שמוצג עכשיו. להמשיך?")) return;
+  const data = JSON.parse(importBackup[key]);
+  const id = key.replace("fitness_", "");
+
+  // התוכנית ההתחלתית וההגדרות לפי המשתמש הישן
+  if (!data.settings) {
+    if (id === "omri") data.settings = { template: "omri" };
+    else if (id === "wife") data.settings = { template: "wife", simple: true, flex: true };
+    else data.settings = {};
+  }
+
+  // מזונות שהוספתם (בגיבוי הישן הם נשמרו בשם משותף)
+  const foods = importBackup["fitness_custom_foods_" + id] || importBackup["fitness_custom_foods"];
+  if (foods) localStorage.setItem("fitness_custom_foods_" + USER, foods);
+
+  saveData(data);
+  const ok = await pushNow();
+  document.getElementById("importChoose").innerHTML = "";
+  document.getElementById("backupMsg").textContent = ok
+    ? "✅ הייבוא הצליח ונשמר בענן"
+    : "✅ הייבוא הצליח. יעלה לענן כשיהיה אינטרנט";
+  switchUser(USER);
+}
+
 // ===== 20. הוספה מהירה, מועדפים והעתקה מאתמול =====
 
 // תאריך לפני/אחרי מספר ימים (למשל אתמול = -1)
@@ -2075,9 +2152,9 @@ function timeText(sec) {
 // כפתורי בחירת זמן המנוחה בלשונית האימון
 function renderRestPicker() {
   const box = document.getElementById("restPicker");
-  const hasTimer = TIMER_USERS.includes(USER);
-  box.style.display = hasTimer ? "" : "none";
-  document.getElementById("quickTimer").style.display = hasTimer ? "" : "none";
+  const timerOn = hasTimer();
+  box.style.display = timerOn ? "" : "none";
+  document.getElementById("quickTimer").style.display = timerOn ? "" : "none";
   box.innerHTML = "⏱️";
   REST_OPTIONS.forEach(sec => {
     const b = document.createElement("button");
@@ -2122,7 +2199,7 @@ function beep() {
 }
 
 function startRest(seconds) {
-  if (!TIMER_USERS.includes(USER)) return;   // משתמש בלי טיימר
+  if (!hasTimer()) return;   // משתמש בלי טיימר
   unlockAudio();
   restEnd = Date.now() + seconds * 1000;
   document.getElementById("restTimer").classList.add("show");
@@ -2221,7 +2298,7 @@ function renderEditor() {
   let list = "";
   if (editWorkout) {
     const links = getLinks()[editWorkout] || [];
-    const canLink = SUPERSET_USERS.includes(USER);
+    const canLink = hasSupersets();
     program[editWorkout].forEach((name, i) => {
       const last = i === program[editWorkout].length - 1;
       const linkBtn = (canLink && !last)
@@ -2246,7 +2323,7 @@ function renderEditor() {
   let groups = "";
   [...new Set(Object.values(exList).map(e => e.group).filter(g => g))].forEach(g => groups += `<option value="${g}">`);
 
-  const reset = DEFAULTS[USER]
+  const reset = DEFAULTS[userSettings().template]
     ? `<button class="danger" onclick="resetProgram()">↩️ חזרה לתוכנית המקורית</button>`
     : "";
 
@@ -2403,25 +2480,22 @@ function resetProgram() {
 
 // ===== 24. הוספת פלנק סטטי לתוכנית של עומרי (פעם אחת) =====
 function ensurePlank() {
-  const key = "fitness_omri";
-  const data = JSON.parse(localStorage.getItem(key));
-  if (!data || !data.program || data.plankAdded) return;
+  const data = loadData();
+  if ((data.settings || {}).template !== "omri" || !data.program || data.plankAdded) return;
   if (!data.exercises) data.exercises = copy(DEFAULT_EXERCISES);
   data.exercises["פלנק סטטי"] = copy(DEFAULT_EXERCISES["פלנק סטטי"]);
   Object.keys(data.program).forEach(k => {
     if (!data.program[k].includes("פלנק סטטי")) data.program[k].push("פלנק סטטי");
   });
   data.plankAdded = true;
-  localStorage.setItem(key, JSON.stringify(data));
+  saveData(data);
 }
 
 // ===== 25. סטטיסטיקות ומעקב (רק לעומרי) =====
 // האימון הבא, זמן אימון, לוח שנה ורצף, נפח שבועי, זיהוי תקיעות,
 // ממוצע משקל שבועי וסיכום קלוריות שבועי
-const STATS_USERS = ["omri"];
-
 function hasStats() {
-  return STATS_USERS.includes(USER);
+  return !isSimple();
 }
 
 // "1.12.2026" -> תאריך
@@ -2733,17 +2807,22 @@ const OMRI_GROUPS = {
   "פלנק סטטי": "בטן"
 };
 
+// קבוצות השרירים: בתוכנית ההתחלתית, ובתרגילים השמורים של המשתמש
 function ensureGroups() {
   Object.keys(OMRI_GROUPS).forEach(n => {
     if (DEFAULT_EXERCISES[n]) DEFAULT_EXERCISES[n].group = OMRI_GROUPS[n];
   });
-  const key = "fitness_omri";
-  const data = JSON.parse(localStorage.getItem(key));
-  if (!data || !data.exercises) return;
+  if (!USER) return;
+  const data = loadData();
+  if (!data.exercises) return;
+  let changed = false;
   Object.keys(data.exercises).forEach(n => {
-    if (!data.exercises[n].group && OMRI_GROUPS[n]) data.exercises[n].group = OMRI_GROUPS[n];
+    if (!data.exercises[n].group && OMRI_GROUPS[n]) {
+      data.exercises[n].group = OMRI_GROUPS[n];
+      changed = true;
+    }
   });
-  localStorage.setItem(key, JSON.stringify(data));
+  if (changed) saveData(data);
 }
 
 // ----- ✈️ עבודה בלי אינטרנט -----
@@ -2879,12 +2958,299 @@ function renderPlanSwitch() {
   `;
 }
 
+// ===== 28. ענן: התחברות, סנכרון וניהול =====
+
+// ----- ☁️ סנכרון -----
+// הנתונים נשמרים קודם בטלפון (עובד גם בלי אינטרנט), ואחרי שנייה וחצי עולים לענן
+let pushTimer = null;
+let syncState = "ok";   // ok / saving / offline
+
+function showSyncState() {
+  const el = document.getElementById("syncState");
+  if (!el) return;
+  const texts = { ok: "☁️ נשמר", saving: "☁️ שומר...", offline: "☁️ ממתין לאינטרנט" };
+  el.textContent = texts[syncState] || "";
+}
+
+function setSync(state) {
+  syncState = state;
+  showSyncState();
+}
+
+function schedulePush() {
+  if (!USER) return;
+  localStorage.setItem("fitness_pending_" + USER, "1");   // יש שינויים שעוד לא עלו
+  setSync("saving");
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushNow, 1500);
+}
+
+async function pushNow() {
+  clearTimeout(pushTimer);
+  if (!USER) return false;
+  const id = USER;
+  const payload = {
+    app: JSON.parse(localStorage.getItem("fitness_" + id) || "{}"),
+    customFoods: JSON.parse(localStorage.getItem("fitness_custom_foods_" + id) || "[]")
+  };
+  try {
+    const { error } = await sb.from("user_data")
+      .update({ data: payload, updated_at: new Date().toISOString() })
+      .eq("user_id", id);
+    if (error) throw error;
+    localStorage.removeItem("fitness_pending_" + id);
+    if (id === USER) setSync("ok");
+    return true;
+  } catch (e) {
+    setSync("offline");
+    return false;
+  }
+}
+
+// כשהאינטרנט חוזר - מעלים מה שחיכה
+window.addEventListener("online", () => {
+  if (USER && localStorage.getItem("fitness_pending_" + USER)) pushNow();
+});
+
+// מורידים מהענן את הנתונים של משתמש (אם בטלפון יש גרסה חדשה יותר שעוד לא עלתה - היא נשארת)
+async function pullUser(id) {
+  const { data, error } = await sb.from("user_data").select("data").eq("user_id", id).maybeSingle();
+  if (error || !data) return false;
+  const cloud = data.data || {};
+  const cloudApp = cloud.app || null;
+  const local = JSON.parse(localStorage.getItem("fitness_" + id) || "null");
+  const pending = localStorage.getItem("fitness_pending_" + id);
+
+  if (pending && local && (!cloudApp || (local.savedAt || 0) >= (cloudApp.savedAt || 0))) return true;
+  if (cloudApp) localStorage.setItem("fitness_" + id, JSON.stringify(cloudApp));
+  else if (!local) localStorage.setItem("fitness_" + id, JSON.stringify({ logs: {} }));
+  if (cloud.customFoods) localStorage.setItem("fitness_custom_foods_" + id, JSON.stringify(cloud.customFoods));
+  return true;
+}
+
+// ----- 🔐 התחברות והרשמה -----
+let authMode = "login";
+
+function showAuth(mode) {
+  authMode = mode || "login";
+  const register = authMode === "register";
+  document.getElementById("authTitle").textContent = register ? "📝 הרשמה" : "🔐 התחברות";
+  document.getElementById("authName").style.display = register ? "" : "none";
+  document.getElementById("authGo").textContent = register ? "הרשמה" : "כניסה";
+  document.getElementById("authSwitch").textContent = register ? "כבר יש לי חשבון – התחברות" : "אין לך חשבון? הרשמה";
+  document.getElementById("authMsg").textContent = "";
+  document.getElementById("authForm").style.display = "";
+  document.getElementById("authBlocked").style.display = "none";
+  document.getElementById("authScreen").classList.add("show");
+}
+
+function toggleAuthMode() {
+  showAuth(authMode === "login" ? "register" : "login");
+}
+
+// הודעות שגיאה בעברית
+function authError(error) {
+  const m = (error && error.message) || "";
+  if (m.includes("Invalid login")) return "❌ מייל או סיסמה שגויים";
+  if (m.includes("already registered")) return "❌ המייל הזה כבר רשום – נסה להתחבר";
+  if (m.includes("at least 6")) return "❌ הסיסמה צריכה להיות לפחות 6 תווים";
+  if (m.includes("email")) return "❌ כתובת המייל לא תקינה";
+  return "❌ משהו השתבש. בדוק את החיבור לאינטרנט ונסה שוב";
+}
+
+async function authSubmit() {
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPass").value;
+  const name = document.getElementById("authName").value.trim();
+  const msg = document.getElementById("authMsg");
+
+  if (!email || !password) {
+    msg.textContent = "⚠️ צריך למלא מייל וסיסמה";
+    return;
+  }
+  msg.textContent = "⏳ רגע...";
+
+  if (authMode === "register") {
+    if (!name) {
+      msg.textContent = "⚠️ צריך לכתוב שם";
+      return;
+    }
+    const { data, error } = await sb.auth.signUp({ email: email, password: password, options: { data: { name: name } } });
+    if (error) {
+      msg.textContent = authError(error);
+      return;
+    }
+    if (!data.session) {
+      msg.textContent = "📧 נשלח אליך מייל אישור. אשר אותו ואז התחבר";
+      return;
+    }
+  } else {
+    const { error } = await sb.auth.signInWithPassword({ email: email, password: password });
+    if (error) {
+      msg.textContent = authError(error);
+      return;
+    }
+  }
+  location.reload();
+}
+
+async function logout() {
+  if (!confirm("לצאת מהחשבון?")) return;
+  await pushNow();
+  await sb.auth.signOut();
+  localStorage.removeItem("fitness_last_user");
+  location.reload();
+}
+
+function showBlocked() {
+  document.getElementById("authForm").style.display = "none";
+  document.getElementById("authBlocked").style.display = "";
+  document.getElementById("authScreen").classList.add("show");
+}
+
+// ----- 🚀 פתיחת האפליקציה -----
+async function startApp() {
+  let session = null;
+  try {
+    session = (await sb.auth.getSession()).data.session;
+  } catch (e) {}
+
+  if (session) {
+    MY_ID = session.user.id;
+  } else {
+    // בלי אינטרנט (למשל בחדר כושר בלי קליטה) - ממשיכים עם המשתמש האחרון
+    const last = localStorage.getItem("fitness_last_user");
+    if (last && !navigator.onLine) {
+      MY_ID = last;
+    } else {
+      showAuth("login");
+      return;
+    }
+  }
+  USER = MY_ID;
+  localStorage.setItem("fitness_last_user", MY_ID);
+
+  // הפרופיל (אם אין אינטרנט - מהזיכרון של הטלפון)
+  let profile = null;
+  try {
+    const res = await sb.from("profiles").select("name, role, blocked").eq("id", MY_ID).single();
+    profile = res.data;
+  } catch (e) {}
+  if (profile) {
+    localStorage.setItem("fitness_profile_" + MY_ID, JSON.stringify(profile));
+  } else {
+    profile = JSON.parse(localStorage.getItem("fitness_profile_" + MY_ID) || "null") ||
+      { name: session ? session.user.email : "", role: "user", blocked: false };
+  }
+  MY_PROFILE = profile;
+  USERS[MY_ID] = profile.name || (session ? session.user.email : "");
+
+  if (profile.blocked) {
+    showBlocked();
+    return;
+  }
+
+  try {
+    await pullUser(MY_ID);
+  } catch (e) {}
+  if (localStorage.getItem("fitness_pending_" + MY_ID)) pushNow();
+
+  initUserView();
+}
+
+// מציג את האפליקציה של המשתמש הנוכחי
+function initUserView() {
+  ensureGroups();
+  ensurePlank();
+  cleanDuplicates();
+  renderUserSwitch();
+  setupWorkoutTab();
+  renderFoods();
+  renderRestPicker();
+  showTab(currentTab);
+}
+
+// ----- 👑 פאנל מאסטר -----
+async function openAdmin() {
+  const panel = document.getElementById("adminPanel");
+  const list = document.getElementById("adminList");
+  panel.classList.add("show");
+  list.innerHTML = "<p class='target'>⏳ טוען...</p>";
+
+  const { data, error } = await sb.from("profiles")
+    .select("id, name, email, role, blocked, created_at")
+    .order("created_at");
+  if (error) {
+    list.innerHTML = "<p class='msg'>⚠️ אין חיבור לאינטרנט</p>";
+    return;
+  }
+
+  list.innerHTML = data.map(u => {
+    const me = u.id === MY_ID;
+    const safeName = (u.name || "").replace(/'/g, "");
+    USERS[u.id] = u.name || u.email;
+    return `<div class="admin-user ${u.blocked ? "blocked" : ""}">
+      <div>
+        <b>${u.name || "(בלי שם)"}</b> ${u.role === "admin" ? "👑" : ""} ${u.blocked ? "🚫 חסום" : ""}
+        <br><span class="target">${u.email || ""} · נרשם ${new Date(u.created_at).toLocaleDateString("he-IL")}</span>
+      </div>
+      <div class="admin-actions">
+        <button onclick="viewAsUser('${u.id}')">👀 כניסה</button>
+        <button onclick="adminRename('${u.id}', '${safeName}')">✏️ שם</button>
+        ${me ? "" : `<button onclick="adminBlock('${u.id}', ${!u.blocked})">${u.blocked ? "✅ שחרור" : "🚫 חסימה"}</button>`}
+        ${me ? "" : `<button class="danger-btn" onclick="adminDelete('${u.id}', '${safeName}')">🗑 מחיקה</button>`}
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function closeAdmin() {
+  document.getElementById("adminPanel").classList.remove("show");
+}
+
+// המאסטר נכנס לאפליקציה של משתמש אחר (או חוזר לעצמו)
+async function viewAsUser(id) {
+  closeAdmin();
+  if (USER && localStorage.getItem("fitness_pending_" + USER)) await pushNow();
+  if (id !== MY_ID) {
+    const ok = await pullUser(id);
+    if (!ok) {
+      alert("⚠️ לא הצלחתי לטעון את המשתמש. בדוק את החיבור לאינטרנט");
+      return;
+    }
+  }
+  switchUser(id);
+}
+
+async function adminBlock(id, value) {
+  const { error } = await sb.rpc("admin_set_blocked", { target: id, value: value });
+  if (error) alert("⚠️ הפעולה נכשלה");
+  openAdmin();
+}
+
+async function adminRename(id, oldName) {
+  const name = prompt("שם חדש:", oldName);
+  if (!name) return;
+  const { error } = await sb.rpc("admin_rename", { target: id, new_name: name });
+  if (error) alert("⚠️ הפעולה נכשלה");
+  if (id === MY_ID) MY_PROFILE.name = name;
+  USERS[id] = name;
+  openAdmin();
+  renderUserSwitch();
+}
+
+async function adminDelete(id, name) {
+  if (!confirm("למחוק את " + name + " ואת כל הנתונים שלו? אי אפשר לבטל את זה")) return;
+  const { error } = await sb.rpc("admin_delete_user", { target: id });
+  if (error) {
+    alert("⚠️ המחיקה נכשלה");
+    return;
+  }
+  localStorage.removeItem("fitness_" + id);
+  localStorage.removeItem("fitness_custom_foods_" + id);
+  openAdmin();
+}
+
 // ===== 15. הפעלה כשהאפליקציה נפתחת =====
-ensurePlank();
-ensureGroups();
-cleanDuplicates();
-renderUserSwitch();
-setupWorkoutTab();
-renderFoods();
-renderRestPicker();
-showTab("workout");
+ensureGroups();   // קבוצות השרירים של התוכנית ההתחלתית
+startApp();

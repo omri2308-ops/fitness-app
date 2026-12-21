@@ -715,3 +715,89 @@ textarea:focus { outline: none; border-color: #f2dec3; }
 }
 .plan-info { list-style: none; margin: 4px 0 8px; font-size: 14px; }
 .plan-info li { padding: 4px 0; }
+
+/* ===== מסך התחברות / פאנל מאסטר ===== */
+.welcome {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #0f1115;
+  overflow-y: auto;
+}
+.welcome.show { display: flex; }
+.welcome-box {
+  width: 100%;
+  max-width: 380px;
+  padding: 24px 20px;
+  background: #1a1d24;
+  border-radius: 20px;
+  text-align: center;
+}
+.welcome-box h2 { color: #f2dec3; font-size: 22px; margin-bottom: 12px; }
+.welcome-box input { background: #252932; }
+.welcome-box button {
+  width: 100%;
+  padding: 14px;
+  margin-bottom: 10px;
+  background: #f2dec3;
+  color: #0f1115;
+  border: none;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.welcome-box .welcome-close {
+  background: none;
+  color: #9ca3af;
+  border: 1px solid #333845;
+  font-weight: 500;
+}
+
+/* פאנל מאסטר */
+.admin-box { max-width: 560px; text-align: right; align-self: flex-start; }
+.admin-user {
+  background: #252932;
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+.admin-user.blocked { border: 1px solid #f87171; }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.welcome-box .admin-actions button {
+  width: auto;
+  padding: 6px 10px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  background: #1a1d24;
+  color: #f2dec3;
+  border: 1px solid #333845;
+}
+.welcome-box .admin-actions .danger-btn { color: #f87171; border-color: #f87171; }
+
+/* ===== שורת המשתמש ===== */
+.account-bar {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 15px;
+}
+.account-bar #syncState { font-size: 12px; margin-right: 6px; }
+.account-actions { display: flex; gap: 6px; }
+.user-switch .account-actions button {
+  flex: none;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+#importChoose p { margin: 8px 0; }
+.tab .device-import { width: 100%; margin-top: 8px; padding: 12px; }
