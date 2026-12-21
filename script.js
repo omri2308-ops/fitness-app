@@ -352,13 +352,54 @@ function removeFromToday(letter, i) {
   saveTodayList(letter, list);
 }
 
-// ➕ הוספת תרגיל מהמאגר שלה לאימון של היום
-function addToToday(letter) {
-  const name = document.getElementById("addExSelect").value;
-  if (!name) return;
+// ➕ הוספת תרגיל: מהמאגר או תרגיל חדש לגמרי. permanent = גם לתוכנית הקבועה
+function addToToday(letter, permanent) {
+  const msg = document.getElementById("addMsg");
+  let name = document.getElementById("addExSelect").value;
+  if (!name) {
+    msg.textContent = "⚠️ בחר תרגיל";
+    return;
+  }
+  const exList = getExercises();
+
+  // ✏️ תרגיל חדש שלא במאגר - נשמר במאגר של המתאמן
+  if (name === "__new") {
+    name = document.getElementById("customExName").value.trim();
+    if (!name) {
+      msg.textContent = "⚠️ צריך לכתוב שם לתרגיל";
+      return;
+    }
+    if (!exList[name]) {
+      exList[name] = {
+        group: document.getElementById("customExGroup").value || null,
+        sets: 3,
+        min: Number(document.getElementById("customExMin").value) || 8,
+        max: Number(document.getElementById("customExMax").value) || 12,
+        step: Number(document.getElementById("customExStep").value) || 2.5,
+        warmup: document.getElementById("customExWarm").checked,
+        custom: true
+      };
+    }
+    const data = loadData();
+    data.exercises = exList;
+    saveData(data);
+  }
+
+  // לתוכנית הקבועה
+  if (permanent) {
+    const program = getProgram();
+    if (!program[letter].includes(name)) program[letter].push(name);
+    saveProgram(program, exList);
+  }
+
+  // לאימון של היום
   const list = getTodayList(letter);
-  list.push({ name: name, orig: name });
-  saveTodayList(letter, list);
+  if (!list.some(x => x.name === name)) list.push({ name: name, orig: name });
+  if (permanent && !isTodayChanged(letter)) {
+    renderWorkout(letter);   // אין שינויים להיום - התוכנית החדשה כבר כוללת אותו
+  } else {
+    saveTodayList(letter, list);
+  }
 }
 
 // ↩️ חזרה לאימון הרגיל
@@ -503,6 +544,15 @@ function renderWorkout(letter) {
 
     // שורת הסטים + שורת קושי לכל סט
     const startW = todayLog ? todayLog.weight : suggestedWeight(ex, last, pos);
+    // 🔥 סט חימום (לתרגילים עם חימום)
+    const hasWarm = ex.warmup || /חימום/.test(ex.note || "");
+    const lastWarm = todayLog && todayLog.warmup ? todayLog.warmup : (last && last.warmup ? last.warmup : null);
+    const warmRow = hasWarm ? `<div class="sets warm">
+        <span class="diff-label">🔥 חימום</span>
+        <input type="number" id="ww${i}" placeholder="ק״ג" value="${lastWarm ? lastWarm.w : ""}">
+        <input type="number" id="wr${i}" placeholder="חזרות" value="${todayLog && todayLog.warmup ? todayLog.warmup.r : ""}">
+      </div>` : "";
+
     let repInputs = `<input type="number" id="w${i}" placeholder="ק״ג" value="${startW}">`;
     let diffInputs = `<span class="diff-label">קושי</span>`;
     const todayDiffs = todayLog ? diffsOf(todayLog, setsOf(ex)) : [];
@@ -537,6 +587,7 @@ function renderWorkout(letter) {
       ${hasStats() && stuckText(name) ? `<p class="stuck">${stuckText(name)}</p>` : ""}
       <p class="tip">${recommendation(ex, last, pos)}</p>
       ${stopwatch}
+      ${warmRow}
       <div class="sets">${repInputs}</div>
       <div class="sets diffs">${diffInputs}</div>
       <input type="text" id="n${i}" placeholder="📝 הערה לתרגיל (לא חובה)" value="${todayLog && todayLog.note ? todayLog.note : ""}">
@@ -556,8 +607,8 @@ function renderWorkout(letter) {
     }
   });
 
-  // ➕ הוספת תרגיל מהמאגר שלה (מסודר לפי קבוצות שרירים)
-  if (flex) {
+  // ➕ הוספת תרגיל: מהמאגר (לפי קבוצות שרירים) או תרגיל חדש
+  {
     const exList = getExercises();
     const used = today.map(x => x.name);
     const byGroup = {};
@@ -570,15 +621,36 @@ function renderWorkout(letter) {
     Object.keys(byGroup).forEach(g => {
       options += `<optgroup label="${g}">` + byGroup[g].map(n => `<option>${n}</option>`).join("") + "</optgroup>";
     });
+    options += `<option value="__new">✏️ תרגיל חדש שלא ברשימה...</option>`;
+
+    const groups = ["חזה", "גב", "רגליים", "ישבן ורגליים", "כתפיים", "יד קדמית", "יד אחורית", "בטן"];
+    [...new Set(Object.values(exList).map(e => e.group).filter(g => g))].forEach(g => {
+      if (!groups.includes(g)) groups.push(g);
+    });
 
     const addBox = document.createElement("div");
     addBox.className = "exercise-card";
     addBox.innerHTML = `
-      <h3>➕ הוספת תרגיל לאימון של היום</h3>
-      <select id="addExSelect">${options}</select>
-      <button onclick="addToToday('${letter}')">הוסף</button>
+      <h3>➕ הוספת תרגיל</h3>
+      <select id="addExSelect" onchange="document.getElementById('newExBox').style.display = this.value === '__new' ? '' : 'none'">${options}</select>
+      <div id="newExBox" style="display: none">
+        <input type="text" id="customExName" placeholder="שם התרגיל">
+        <select id="customExGroup">
+          <option value="">קבוצת שרירים...</option>
+          ${groups.map(g => `<option>${g}</option>`).join("")}
+        </select>
+        <div class="sets">
+          <input type="number" id="customExMin" placeholder="מינ׳ חזרות (8)">
+          <input type="number" id="customExMax" placeholder="מקס׳ חזרות (12)">
+          <input type="number" id="customExStep" step="0.25" placeholder="עלייה בק״ג (2.5)">
+        </div>
+        <label class="check"><input type="checkbox" id="customExWarm" checked> 🔥 עם סט חימום</label>
+        <p class="target">3 סטים + קושי לכל סט, כמו כל התרגילים. התרגיל נשמר במאגר שלך.</p>
+      </div>
+      <button onclick="addToToday('${letter}', false)">הוסף לאימון של היום</button>
+      <button class="secondary-btn" onclick="addToToday('${letter}', true)">הוסף לתוכנית הקבועה (אימון ${letter})</button>
+      <p class="msg" id="addMsg"></p>
       ${isTodayChanged(letter) ? `<button class="danger" onclick="resetToday('${letter}')">↩️ חזרה לאימון ${letter} הרגיל</button>` : ""}
-      <p class="target">השינויים הם רק להיום. בפעם הבאה האימון חוזר לתוכנית.</p>
     `;
     list.appendChild(addBox);
   }
@@ -623,7 +695,8 @@ function addLog(name, weight, reps, diffs, extra) {
     difficulty: diffs.length ? Math.max(...diffs) : 0,
     pos: pos,
     note: extra.note || "",
-    superset: !!extra.superset
+    superset: !!extra.superset,
+    warmup: extra.warmup || null
   };
 
   if (existing) {
@@ -675,7 +748,16 @@ function saveExercise(letter, i) {
   const oldBest = before.reduce((m, l) => Math.max(m, ex.unit === "sec" ? Math.max(...l.reps) : l.weight), 0);
   const nowBest = ex.unit === "sec" ? Math.max(...reps) : weight;
 
-  addLog(name, weight, reps, diffs, { note: note, superset: linkedNext || linkedPrev, noRest: linkedNext });
+  // סט החימום (אם יש)
+  let warmup = null;
+  const ww = document.getElementById("ww" + i);
+  if (ww) {
+    const w = Number(ww.value) || 0;
+    const r = Number(document.getElementById("wr" + i).value) || 0;
+    if (w || r) warmup = { w: w, r: r };
+  }
+
+  addLog(name, weight, reps, diffs, { note: note, superset: linkedNext || linkedPrev, noRest: linkedNext, warmup: warmup });
   if (hasStats()) recordSession(letter);
 
   let text = linkedNext ? "✅ נשמר – ישר לתרגיל הבא 🔗" : "✅ נשמר!";
@@ -796,7 +878,7 @@ function renderHistory() {
       logRows = `<tr>
         <td>${l.date}</td>
         <td>${l.weight}</td>
-        <td>${l.reps.join("/")}</td>
+        <td>${l.reps.join("/")}${l.warmup ? `<br><small class="target">🔥 ${l.warmup.w}×${l.warmup.r}</small>` : ""}</td>
         <td>${d}</td>
         <td>${l.pos ? "#" + l.pos : "-"}${l.superset ? " 🔗" : ""}</td>
         <td><button class="del" onclick="deleteLog('${name}', ${index})">🗑</button></td>
@@ -1513,7 +1595,11 @@ function previewFood() {
   const box = document.getElementById("diaryPreview");
 
   if (!food) {
-    box.innerHTML = "";
+    // לא נמצא במאגר - מציעים להוסיף אותו כמזון חדש
+    const typed = document.getElementById("diaryFood").value.trim().replace(/[<>"']/g, "");
+    box.innerHTML = typed.length >= 2
+      ? `לא נמצא במאגר. <button class="chip" onclick="newFoodFrom()">➕ להוסיף את "${typed}" כמזון חדש</button>`
+      : "";
     return;
   }
   if (!grams) {
@@ -1523,6 +1609,15 @@ function previewFood() {
   }
   const v = calcFood(food, grams);
   box.innerHTML = `${grams} גרם = <b>${Math.round(v.kcal)} קלוריות</b> · חלבון ${v.p.toFixed(1)} · פחמימה ${v.c.toFixed(1)} · שומן ${v.f.toFixed(1)}`;
+}
+
+// פותח את "מזון חדש" עם השם שהוקלד
+function newFoodFrom() {
+  const box = document.getElementById("newFoodBox");
+  document.getElementById("newFoodName").value = document.getElementById("diaryFood").value.trim();
+  box.open = true;
+  box.scrollIntoView({ behavior: "smooth", block: "center" });
+  document.getElementById("newKcal").focus();
 }
 
 document.getElementById("diaryFood").addEventListener("input", previewFood);
@@ -1610,9 +1705,14 @@ document.getElementById("newFoodSave").addEventListener("click", () => {
   ["newFoodName", "newKcal", "newP", "newC", "newF", "newBarcode"].forEach(id => {
     document.getElementById(id).value = "";
   });
-  msg.textContent = "✅ נשמר! עכשיו אפשר לחפש אותו למעלה";
+  msg.textContent = "✅ נשמר במאגר שלך! מעכשיו הוא יופיע בחיפוש";
   showDiary();
   renderFoods();
+  // בוחרים אותו מיד, כדי שנשאר רק לכתוב גרמים
+  document.getElementById("diaryFood").value = name;
+  previewFood();
+  document.getElementById("newFoodBox").open = false;
+  document.getElementById("diaryGrams").focus();
 });// ===== 18. סריקת ברקוד =====
 let scanner = null;
 
@@ -2359,6 +2459,7 @@ function renderEditor() {
     <input type="text" id="newExGroup" list="exGroups" placeholder="קבוצת שרירים (בשביל 🔄 החלפה)">
     <datalist id="exGroups">${groups}</datalist>
     <input type="text" id="newExNote" placeholder="הערה (לא חובה), למשל: משקל לכל צד">
+    <label class="check"><input type="checkbox" id="newExWarm"> 🔥 עם סט חימום</label>
     <p class="target">מינימום ריק = "כמה שיותר עד היעד". שניהם ריקים = מקסימום חזרות בלי יעד.<br>
     בחירת תרגיל קיים מהרשימה ממלאת את הנתונים שלו, ואפשר לשנות אותם.</p>
     <button onclick="addExercise()">שמור תרגיל באימון</button>
@@ -2379,6 +2480,7 @@ function renderEditor() {
     document.getElementById("newExUnit").value = ex.unit || "";
     document.getElementById("newExGroup").value = ex.group || "";
     document.getElementById("newExNote").value = ex.note || "";
+    document.getElementById("newExWarm").checked = !!ex.warmup || /חימום/.test(ex.note || "");
   });
 }
 
@@ -2465,7 +2567,9 @@ function addExercise() {
   const program = getProgram();
   const exList = getExercises();
   // שומרים על נתונים קיימים (כמו משקל התחלתי) ומעדכנים את מה ששונה
+  const warmup = document.getElementById("newExWarm").checked;
   exList[name] = Object.assign({}, exList[name], {
+    warmup: warmup,
     min: min, max: max, step: step, sets: sets, unit: unit, group: group, note: note
   });
   if (!program[editWorkout].includes(name)) program[editWorkout].push(name);

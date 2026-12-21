@@ -803,3 +803,17 @@ textarea:focus { outline: none; border-color: #f2dec3; }
 .tab .device-import { width: 100%; margin-top: 8px; padding: 12px; }
 .admin-user.pending { border: 1px solid #f2dec3; }
 #authPending p, #authBlocked p { line-height: 1.7; margin-bottom: 14px; }
+
+/* ===== סט חימום ===== */
+.sets.warm { align-items: center; margin-bottom: 6px; }
+.sets.warm input { padding: 8px; font-size: 14px; }
+
+/* כפתור משני (הוספה לתוכנית הקבועה) */
+.tab .secondary-btn {
+  background: none;
+  color: #f2dec3;
+  border: 1px solid #f2dec3;
+  margin-top: 8px;
+}
+.tab .secondary-btn:hover { background: #252932; }
+#diaryPreview .chip { margin-top: 6px; }
