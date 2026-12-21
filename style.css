@@ -704,3 +704,14 @@ textarea:focus { outline: none; border-color: #f2dec3; }
 .week-cell.ok { background: #f2dec3; color: #0f1115; }
 .week-cell.ok span { color: #0f1115; }
 .week-cell.off { border: 1px solid #f87171; }
+
+/* ===== בחירת תוכנית ===== */
+#planSwitch { margin-bottom: 14px; }
+.tab .chip.active {
+  background: #f2dec3;
+  color: #0f1115;
+  border-color: #f2dec3;
+  font-weight: 700;
+}
+.plan-info { list-style: none; margin: 4px 0 8px; font-size: 14px; }
+.plan-info li { padding: 4px 0; }

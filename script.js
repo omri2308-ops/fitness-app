@@ -1225,6 +1225,7 @@ function setupWorkoutTab() {
   document.getElementById("exerciseList").innerHTML = "";
   document.getElementById("editProgramBtn").textContent = hasProgram ? "✏️ עריכת תוכנית" : "✏️ בניית תוכנית קבועה";
   currentWorkout = null;
+  renderPlanSwitch();
   renderPicker();
   renderRestPicker();
   closeEditor();
@@ -2748,6 +2749,134 @@ function ensureGroups() {
 // ----- ✈️ עבודה בלי אינטרנט -----
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+// ===== 26. כמה תוכניות: פול באדי / פיצול לפי שרירים (רק לעומרי) =====
+// התוכניות נבנות מהתרגילים שכבר יש במאגר, לפי קבוצת השרירים של כל תרגיל.
+// בכל רגע יש תוכנית פעילה אחת. עריכת תוכנית משנה את התוכנית הפעילה.
+const PLAN_FULL = "פול באדי";
+
+// תבניות פיצול: אילו קבוצות שרירים בכל אימון. בטן נכנסת לסוף כל אימון.
+// moves = תרגיל שעובר לאימון אחר מהקבוצה שלו (כתף אחורית היא שריר "משיכה", לכן עוברת לגב)
+// האימונים מתחלפים לבד: שבוע אחד A-B-A, והשבוע שאחריו B-A-B
+const SPLIT_TEMPLATES = {
+  "פיצול A/B": {
+    workouts: [
+      { letter: "A", groups: ["חזה", "כתפיים", "יד אחורית"] },   // דחיפה
+      { letter: "B", groups: ["גב", "רגליים", "יד קדמית"] }      // משיכה + רגליים
+    ],
+    moves: { "כתף אחורית על ספסל": { to: "B", after: "גב" } }
+  }
+};
+
+function planNames() {
+  return [PLAN_FULL].concat(Object.keys(SPLIT_TEMPLATES));
+}
+
+function activePlan() {
+  return loadData().activePlan || PLAN_FULL;
+}
+
+// בונה תוכנית פיצול מהתרגילים שבמאגר
+function buildSplit(name) {
+  const exList = getExercises();
+  const template = SPLIT_TEMPLATES[name];
+
+  // הסדר: לפי המקום של התרגיל באימון בפול באדי - מה שהיה ראשון באימון (הכבד) נשאר ראשון
+  const data = loadData();
+  const full = (data.plans && data.plans[PLAN_FULL]) ? data.plans[PLAN_FULL].program : getProgram();
+  const place = {};
+  Object.values(full).forEach(list => list.forEach((n, i) => {
+    if (!(n in place) || i < place[n]) place[n] = i;
+  }));
+  const order = Object.keys(exList).sort((a, b) => (a in place ? place[a] : 99) - (b in place ? place[b] : 99));
+
+  const abs = order.filter(n => (exList[n] || {}).group === "בטן");
+  const moves = template.moves || {};
+  const program = {};
+  template.workouts.forEach(w => {
+    program[w.letter] = [];
+    w.groups.forEach(g => {
+      // התרגילים של הקבוצה (חוץ ממה שעבר לאימון אחר)
+      order.filter(n => (exList[n] || {}).group === g && !moves[n]).forEach(n => program[w.letter].push(n));
+      // תרגילים שעברו לאימון הזה - אחרי הקבוצה שנקבעה להם
+      Object.keys(moves).forEach(n => {
+        if (exList[n] && moves[n].to === w.letter && moves[n].after === g) program[w.letter].push(n);
+      });
+    });
+    abs.forEach(n => program[w.letter].push(n));
+  });
+  return program;
+}
+
+// מעבר לתוכנית אחרת
+function switchPlan(name) {
+  if (name === activePlan()) return;
+  const data = loadData();
+  if (!data.plans) data.plans = {};
+
+  // שומרים את התוכנית הנוכחית כמו שהיא (כולל שינויים מעריכת התוכנית)
+  data.plans[activePlan()] = { program: getProgram(), links: data.links || {} };
+  if (!data.exercises) data.exercises = getExercises();
+  saveData(data);
+
+  // טוענים את התוכנית החדשה (או בונים אותה בפעם הראשונה)
+  const fresh = loadData();
+  const saved = fresh.plans[name];
+  fresh.program = saved ? copy(saved.program) : buildSplit(name);
+  fresh.links = saved ? copy(saved.links || {}) : {};
+  fresh.activePlan = name;
+  fresh.lastWorkout = null;   // בתוכנית חדשה מתחילים מ-A
+  saveData(fresh);
+  setupWorkoutTab();
+}
+
+// בונה מחדש את הפיצול מהמאגר (למשל אחרי שהוספת תרגילים חדשים)
+function rebuildPlan() {
+  const name = activePlan();
+  if (!SPLIT_TEMPLATES[name]) return;
+  if (!confirm("לבנות מחדש את \"" + name + "\" מכל התרגילים שבמאגר? שינויים שעשית בתוכנית הזאת יימחקו")) return;
+  const data = loadData();
+  data.program = buildSplit(name);
+  data.links = {};
+  saveData(data);
+  setupWorkoutTab();
+}
+
+function renderPlanSwitch() {
+  const box = document.getElementById("planSwitch");
+  if (!hasStats() || !Object.keys(getProgram()).length) {
+    box.innerHTML = "";
+    return;
+  }
+  const active = activePlan();
+  const exList = getExercises();
+  const program = getProgram();
+
+  const chips = planNames().map(n =>
+    `<button class="chip ${n === active ? "active" : ""}" onclick="switchPlan('${n}')">${n}</button>`).join("");
+
+  // מה יש בכל אימון בתוכנית הפעילה
+  const info = Object.keys(program).map(k => {
+    const groups = [...new Set(program[k].map(n => (exList[n] || {}).group).filter(g => g))];
+    const sets = program[k].reduce((s, n) => s + setsOf(exList[n] || {}), 0);
+    return `<li><b>${k}:</b> ${groups.join(" · ")} <span class="target">(${program[k].length} תרגילים · ${sets} סטים)</span></li>`;
+  }).join("");
+
+  const unassigned = Object.keys(exList).filter(n => !exList[n].group);
+  const letters = Object.keys(program).filter(k => k !== "בטן");
+  const rotation = letters.length === 2
+    ? `<p class="target">🔁 מתחלף לבד: שבוע אחד ${letters[0]}-${letters[1]}-${letters[0]}, ושבוע אחרי ${letters[1]}-${letters[0]}-${letters[1]}</p>`
+    : "";
+
+  box.innerHTML = `
+    <p class="target">📋 התוכנית שלי:</p>
+    <div class="chips">${chips}</div>
+    <ul class="plan-info">${info}</ul>
+    ${rotation}
+    ${SPLIT_TEMPLATES[active] ? `<button class="swap-btn" onclick="rebuildPlan()">🔄 בנה מחדש מהמאגר</button>` : ""}
+    ${SPLIT_TEMPLATES[active] && unassigned.length ? `<p class="target">לא נכנסו (אין קבוצת שרירים): ${unassigned.join(", ")}</p>` : ""}
+  `;
 }
 
 // ===== 15. הפעלה כשהאפליקציה נפתחת =====
