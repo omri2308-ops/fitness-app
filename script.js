@@ -1229,11 +1229,11 @@ function renderUserSwitch() {
   const viewing = USER !== MY_ID;
   box.innerHTML = `
     <div class="account-bar">
-      <span>👤 <b>${viewing ? "👀 " + (USERS[USER] || "") : (MY_PROFILE ? MY_PROFILE.name : "")}</b>
+      <span>👤 <b>${viewing ? "👀 " + (USERS[USER] || "") : (USERS[MY_ID] || "")}</b>
         <span id="syncState" class="target"></span></span>
       <span class="account-actions">
         ${viewing ? `<button onclick="viewAsUser(MY_ID)">↩️ חזרה אליי</button>` : ""}
-        ${MY_PROFILE && MY_PROFILE.role === "admin" ? `<button onclick="openAdmin()">👑 ניהול</button>` : ""}
+        ${MY_PROFILE && MY_PROFILE.role === "admin" ? `<button onclick="openAdmin()">👑 ניהול${PENDING ? " (" + PENDING + " ⏳)" : ""}</button>` : ""}
         <button onclick="logout()">יציאה</button>
       </span>
     </div>`;
@@ -3036,6 +3036,7 @@ function showAuth(mode) {
   const register = authMode === "register";
   document.getElementById("authTitle").textContent = register ? "📝 הרשמה" : "🔐 התחברות";
   document.getElementById("authName").style.display = register ? "" : "none";
+  document.getElementById("authPending").style.display = "none";
   document.getElementById("authGo").textContent = register ? "הרשמה" : "כניסה";
   document.getElementById("authSwitch").textContent = register ? "כבר יש לי חשבון – התחברות" : "אין לך חשבון? הרשמה";
   document.getElementById("authMsg").textContent = "";
@@ -3054,6 +3055,7 @@ function authError(error) {
   if (m.includes("Invalid login")) return "❌ מייל או סיסמה שגויים";
   if (m.includes("already registered")) return "❌ המייל הזה כבר רשום – נסה להתחבר";
   if (m.includes("at least 6")) return "❌ הסיסמה צריכה להיות לפחות 6 תווים";
+  if (m.includes("Database error")) return "❌ שם המשתמש תפוס – בחר שם אחר";
   if (m.includes("email")) return "❌ כתובת המייל לא תקינה";
   return "❌ משהו השתבש. בדוק את החיבור לאינטרנט ונסה שוב";
 }
@@ -3071,11 +3073,21 @@ async function authSubmit() {
   msg.textContent = "⏳ רגע...";
 
   if (authMode === "register") {
-    if (!name) {
-      msg.textContent = "⚠️ צריך לכתוב שם";
+    // שם משתמש: 3-20 תווים, אותיות (עברית/אנגלית), מספרים, נקודה או קו תחתון
+    if (!/^[\p{L}\p{N}_.]{3,20}$/u.test(name)) {
+      msg.textContent = "⚠️ שם משתמש: 3-20 תווים, אותיות ומספרים בלבד (בלי רווחים)";
       return;
     }
-    const { data, error } = await sb.auth.signUp({ email: email, password: password, options: { data: { name: name } } });
+    const taken = await sb.rpc("username_taken", { uname: name });
+    if (taken.data === true) {
+      msg.textContent = "❌ שם המשתמש תפוס – בחר שם אחר";
+      return;
+    }
+    const { data, error } = await sb.auth.signUp({
+      email: email,
+      password: password,
+      options: { data: { username: name, name: name } }
+    });
     if (error) {
       msg.textContent = authError(error);
       return;
@@ -3102,8 +3114,17 @@ async function logout() {
   location.reload();
 }
 
+// חשבון חדש שעוד לא אושר
+function showPending() {
+  document.getElementById("authForm").style.display = "none";
+  document.getElementById("authBlocked").style.display = "none";
+  document.getElementById("authPending").style.display = "";
+  document.getElementById("authScreen").classList.add("show");
+}
+
 function showBlocked() {
   document.getElementById("authForm").style.display = "none";
+  document.getElementById("authPending").style.display = "none";
   document.getElementById("authBlocked").style.display = "";
   document.getElementById("authScreen").classList.add("show");
 }
@@ -3133,22 +3154,27 @@ async function startApp() {
   // הפרופיל (אם אין אינטרנט - מהזיכרון של הטלפון)
   let profile = null;
   try {
-    const res = await sb.from("profiles").select("name, role, blocked").eq("id", MY_ID).single();
+    const res = await sb.from("profiles").select("name, username, role, blocked, approved").eq("id", MY_ID).single();
     profile = res.data;
   } catch (e) {}
   if (profile) {
     localStorage.setItem("fitness_profile_" + MY_ID, JSON.stringify(profile));
   } else {
     profile = JSON.parse(localStorage.getItem("fitness_profile_" + MY_ID) || "null") ||
-      { name: session ? session.user.email : "", role: "user", blocked: false };
+      { name: session ? session.user.email : "", role: "user", blocked: false, approved: false };
   }
   MY_PROFILE = profile;
-  USERS[MY_ID] = profile.name || (session ? session.user.email : "");
+  USERS[MY_ID] = profile.username || profile.name || (session ? session.user.email : "");
 
   if (profile.blocked) {
     showBlocked();
     return;
   }
+  if (!profile.approved && profile.role !== "admin") {
+    showPending();
+    return;
+  }
+  if (profile.role === "admin") countPending();
 
   try {
     await pullUser(MY_ID);
@@ -3171,6 +3197,40 @@ function initUserView() {
 }
 
 // ----- 👑 פאנל מאסטר -----
+let PENDING = 0;   // כמה משתמשים מחכים לאישור
+
+async function countPending() {
+  try {
+    const { count } = await sb.from("profiles").select("id", { count: "exact", head: true }).eq("approved", false);
+    PENDING = count || 0;
+    renderUserSwitch();
+  } catch (e) {}
+}
+
+function adminUserHtml(u) {
+  const me = u.id === MY_ID;
+  const shown = u.username || u.name || "(בלי שם)";
+  const safeName = shown.replace(/'/g, "");
+  USERS[u.id] = shown;
+  let buttons = "";
+  if (!u.approved && u.role !== "admin") {
+    buttons = `<button onclick="adminApprove('${u.id}', true)">✅ אישור</button>
+      <button class="danger-btn" onclick="adminDelete('${u.id}', '${safeName}')">❌ דחייה</button>`;
+  } else {
+    buttons = `<button onclick="viewAsUser('${u.id}')">👀 כניסה</button>
+      <button onclick="adminRename('${u.id}', '${safeName}')">✏️ שם</button>
+      ${me ? "" : `<button onclick="adminBlock('${u.id}', ${!u.blocked})">${u.blocked ? "✅ שחרור" : "🚫 חסימה"}</button>`}
+      ${me ? "" : `<button class="danger-btn" onclick="adminDelete('${u.id}', '${safeName}')">🗑 מחיקה</button>`}`;
+  }
+  return `<div class="admin-user ${u.blocked ? "blocked" : ""} ${!u.approved && u.role !== "admin" ? "pending" : ""}">
+    <div>
+      <b>${shown}</b> ${u.role === "admin" ? "👑" : ""} ${u.blocked ? "🚫 חסום" : ""}
+      <br><span class="target">${u.email || ""} · נרשם ${new Date(u.created_at).toLocaleDateString("he-IL")}</span>
+    </div>
+    <div class="admin-actions">${buttons}</div>
+  </div>`;
+}
+
 async function openAdmin() {
   const panel = document.getElementById("adminPanel");
   const list = document.getElementById("adminList");
@@ -3178,30 +3238,27 @@ async function openAdmin() {
   list.innerHTML = "<p class='target'>⏳ טוען...</p>";
 
   const { data, error } = await sb.from("profiles")
-    .select("id, name, email, role, blocked, created_at")
+    .select("id, name, username, email, role, blocked, approved, created_at")
     .order("created_at");
   if (error) {
     list.innerHTML = "<p class='msg'>⚠️ אין חיבור לאינטרנט</p>";
     return;
   }
 
-  list.innerHTML = data.map(u => {
-    const me = u.id === MY_ID;
-    const safeName = (u.name || "").replace(/'/g, "");
-    USERS[u.id] = u.name || u.email;
-    return `<div class="admin-user ${u.blocked ? "blocked" : ""}">
-      <div>
-        <b>${u.name || "(בלי שם)"}</b> ${u.role === "admin" ? "👑" : ""} ${u.blocked ? "🚫 חסום" : ""}
-        <br><span class="target">${u.email || ""} · נרשם ${new Date(u.created_at).toLocaleDateString("he-IL")}</span>
-      </div>
-      <div class="admin-actions">
-        <button onclick="viewAsUser('${u.id}')">👀 כניסה</button>
-        <button onclick="adminRename('${u.id}', '${safeName}')">✏️ שם</button>
-        ${me ? "" : `<button onclick="adminBlock('${u.id}', ${!u.blocked})">${u.blocked ? "✅ שחרור" : "🚫 חסימה"}</button>`}
-        ${me ? "" : `<button class="danger-btn" onclick="adminDelete('${u.id}', '${safeName}')">🗑 מחיקה</button>`}
-      </div>
-    </div>`;
-  }).join("");
+  const pending = data.filter(u => !u.approved && u.role !== "admin");
+  const active = data.filter(u => u.approved || u.role === "admin");
+  PENDING = pending.length;
+  renderUserSwitch();
+
+  list.innerHTML =
+    (pending.length ? `<h3 class="sub">⏳ ממתינים לאישור (${pending.length})</h3>` + pending.map(adminUserHtml).join("") : "") +
+    `<h3 class="sub">👥 משתמשים (${active.length})</h3>` + active.map(adminUserHtml).join("");
+}
+
+async function adminApprove(id, value) {
+  const { error } = await sb.rpc("admin_set_approved", { target: id, value: value });
+  if (error) alert("⚠️ הפעולה נכשלה");
+  openAdmin();
 }
 
 function closeAdmin() {

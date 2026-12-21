@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.json">
   <title>מעקב אימונים</title>
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 
@@ -183,12 +183,17 @@
       <h2>💪 מעקב אימונים</h2>
       <div id="authForm">
         <h3 id="authTitle" class="sub">🔐 התחברות</h3>
-        <input type="text" id="authName" placeholder="השם שלך">
-        <input type="email" id="authEmail" placeholder="מייל" autocomplete="email">
+        <input type="text" id="authName" placeholder="שם משתמש (אנגלית/עברית, בלי רווחים)" autocomplete="username" autocapitalize="off">
+        <input type="email" id="authEmail" placeholder="מייל" autocomplete="email" autocapitalize="off">
         <input type="password" id="authPass" placeholder="סיסמה (לפחות 6 תווים)" autocomplete="current-password">
         <button id="authGo" onclick="authSubmit()">כניסה</button>
         <p class="msg" id="authMsg"></p>
         <button id="authSwitch" class="welcome-close" onclick="toggleAuthMode()">אין לך חשבון? הרשמה</button>
+      </div>
+      <div id="authPending" style="display: none">
+        <p>⏳ נרשמת בהצלחה!<br>החשבון שלך ממתין לאישור של מנהל האפליקציה.<br>ברגע שיאושר – האפליקציה תיפתח.</p>
+        <button onclick="location.reload()">🔄 בדוק שוב</button>
+        <button class="welcome-close" onclick="logout()">יציאה</button>
       </div>
       <div id="authBlocked" style="display: none">
         <p>🚫 החשבון שלך חסום.<br>לפרטים פנה למנהל האפליקציה.</p>
@@ -240,6 +245,6 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="script.js"></script>
+  <script src="script.js?v=17"></script>
 </body>
 </html>
