@@ -884,3 +884,32 @@ textarea:focus { outline: none; border-color: #f2dec3; }
   border-radius: 10px;
   padding: 8px;
 }
+
+/* 🔺 פירמידה הפוכה - טבלת סטים */
+.pyr-grid {
+  display: grid;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0;
+}
+.pyr-grid input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 8px 4px;
+  text-align: center;
+  margin: 0;
+}
+.pyr-grid input::placeholder { font-size: 12px; }
+.pyr-head {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f2dec3;
+}
+.pyr-label { font-size: 13px; opacity: 0.8; }
+.pyr-head.warm { color: #ffb27a; }
+.pyr-grid input.warm {
+  background: rgba(255, 140, 60, 0.12);
+  border-color: rgba(255, 140, 60, 0.45);
+}

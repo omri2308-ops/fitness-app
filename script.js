@@ -632,6 +632,10 @@ function renderWorkout(letter) {
       diffInputs += `<input type="number" id="q${i}-${s}" min="1" max="10" placeholder="1-10" value="${todayDiffs[s] || ""}">`;
     }
 
+    // 🔺 פירמידה הפוכה: משקל נפרד לכל סט + עמודת חימום
+    const pyramid = isPyramid(ex) && !deload;
+    const pyrTarget = pyramid ? pyramidTarget(ex, last) : null;
+
     // סטופר לתרגילים בזמן
     let stopwatch = "";
     if (ex.unit === "sec") {
@@ -655,7 +659,7 @@ function renderWorkout(letter) {
       ${swapped ? `<p class="target">🔄 במקום: ${item.orig}</p>` : ""}
       ${swapHtml}
       <p class="target">${targetText(ex)}</p>
-      ${warmText ? `<p class="warm-line">${warmText}</p>` : ""}
+      ${warmText && !pyramid ? `<p class="warm-line">${warmText}</p>` : ""}
       <div class="ex-edit" id="exEdit${i}" style="display: none">
         <div class="ex-edit-grid">
           <label>מינימום חזרות<input type="number" id="em${i}" value="${ex.min || ""}" placeholder="כמה שיותר"></label>
@@ -667,10 +671,10 @@ function renderWorkout(letter) {
       </div>
       <p class="target">${recordText(name, ex)}</p>
       ${hasStats() && stuckText(name) ? `<p class="stuck">${stuckText(name)}</p>` : ""}
-      <p class="tip">${deload ? deloadText(ex, t) : recommendation(ex, last, pos)}</p>
+      <p class="tip">${deload ? deloadText(ex, t) : (pyramid ? pyramidText(last, pyrTarget) : recommendation(ex, last, pos))}</p>
       ${stopwatch}
-      <div class="sets">${repInputs}</div>
-      <div class="sets diffs">${diffInputs}</div>
+      ${pyramid ? pyramidGrid(i, ex, todayLog, last, pyrTarget) : `<div class="sets">${repInputs}</div>
+      <div class="sets diffs">${diffInputs}</div>`}
       <input type="text" id="n${i}" placeholder="📝 הערה לתרגיל (לא חובה)" value="${todayLog && todayLog.note ? todayLog.note : ""}">
       <button onclick="saveExercise('${letter}', ${i})">שמור תרגיל</button>
       <p class="msg" id="m${i}"></p>
@@ -780,6 +784,7 @@ function addLog(name, weight, reps, diffs, extra) {
     warmup: extra.warmup || null,
     deload: !!extra.deload
   };
+  if (extra.weights) entry.weights = extra.weights;   // 🔺 פירמידה: משקל לכל סט
 
   if (existing) {
     logs[logs.length - 1] = entry;   // מעדכנים את הרישום של היום
@@ -805,13 +810,17 @@ function cleanDuplicates() {
 function saveExercise(letter, i) {
   const name = slotName(letter, i);
   const ex = slotSettings(letter, i);
-  const weight = Number(document.getElementById("w" + i).value) || 0;
+  const pyramid = !!document.getElementById("pw" + i + "-0");   // 🔺 פירמידה הפוכה
   const reps = [];
   const diffs = [];
+  const weights = [];
   for (let s = 0; s < setsOf(ex); s++) {
     reps.push(Number(document.getElementById("r" + i + "-" + s).value) || 0);
     diffs.push(Number(document.getElementById("q" + i + "-" + s).value) || 0);
+    if (pyramid) weights.push(Number(document.getElementById("pw" + i + "-" + s).value) || 0);
   }
+  // בפירמידה: המשקל הראשי של התרגיל = הכבד ביותר (בשביל שיאים וגרפים)
+  const weight = pyramid ? Math.max(0, ...weights) : (Number(document.getElementById("w" + i).value) || 0);
   const note = document.getElementById("n" + i).value.trim();
   const msg = document.getElementById("m" + i);
 
@@ -840,7 +849,7 @@ function saveExercise(letter, i) {
   }
 
   const deload = isDeload(letter);
-  addLog(name, weight, reps, diffs, { note: note, superset: linkedNext || linkedPrev, noRest: linkedNext, warmup: warmup, deload: deload });
+  addLog(name, weight, reps, diffs, { note: note, superset: linkedNext || linkedPrev, noRest: linkedNext, warmup: warmup, deload: deload, weights: pyramid ? weights : null });
   if (deload) markDeloadDay();
   if (hasStats()) recordSession(letter);
 
@@ -896,6 +905,7 @@ function score(log) {
 }
 
 function logText(log) {
+  if (log.weights) return pairsText(log);
   return (log.weight > 0 ? log.weight + " ק״ג × " : "") + log.reps.join("/");
 }
 
@@ -970,7 +980,7 @@ function renderHistory() {
       const d = (l.diffs && l.diffs.some(x => x)) ? l.diffs.join("/") : (l.difficulty || "-");
       blk.rows = `<tr${l.deload ? ' class="deload-row"' : ""}>
         <td>${l.date}${l.deload ? " 🔻" : ""}</td>
-        <td>${l.weight}</td>
+        <td>${l.weights ? l.weights.join("/") : l.weight}</td>
         <td>${l.reps.join("/")}${l.warmup ? `<br><small class="target">🔥 ${l.warmup.w}×${l.warmup.r}</small>` : ""}</td>
         <td>${d}</td>
         <td>${l.pos ? "#" + l.pos : "-"}${l.superset ? " 🔗" : ""}</td>
@@ -1421,7 +1431,8 @@ function renderUserSwitch() {
       <span>👤 <b>${viewing ? "👀 " + (USERS[USER] || "") : (USERS[MY_ID] || "")}</b>
         <span id="syncState" class="target"></span></span>
       <span class="account-actions">
-        ${viewing ? `<button onclick="viewAsUser(MY_ID)">↩️ חזרה אליי</button>` : ""}
+        ${viewing ? `<button onclick="viewAsUser(MY_ID)">↩️ חזרה אליי</button>
+          <button onclick="togglePyramid()">🔺 פירמידה הפוכה: ${userSettings().pyramid ? "פעיל" : "כבוי"}</button>` : ""}
         ${MY_PROFILE && MY_PROFILE.role === "admin" ? `<button onclick="openAdmin()">👑 ניהול${PENDING ? " (" + PENDING + " ⏳)" : ""}</button>` : ""}
         <button onclick="logout()">יציאה</button>
       </span>
@@ -3807,6 +3818,106 @@ async function deleteWatch(id, date) {
     await sb.from("watch_workouts").delete().eq("id", id);
   } catch (e) {}
   loadWatch(date, true);
+}
+
+// ===== 31. 🔺 פירמידה הפוכה (כרגע אצל חן) =====
+// סט חימום עם משקל חופשי, ואז: סט 1 הכי כבד ומעט חזרות, ובכל סט הבא פחות משקל ויותר חזרות.
+// לכל סט יש ריבוע משקל משלו.
+function isPyramid(ex) {
+  return !!userSettings().pyramid && (!ex || ex.unit !== "sec");
+}
+
+// המאסטר מדליק/מכבה למשתמש שהוא צופה בו
+function togglePyramid() {
+  const data = loadData();
+  if (!data.settings) data.settings = {};
+  data.settings.pyramid = !data.settings.pyramid;
+  saveData(data);
+  renderUserSwitch();
+  if (currentWorkout) renderWorkout(currentWorkout);
+}
+
+// המשקל של סט מסוים ברישום (רישום רגיל = אותו משקל בכל הסטים)
+function setWeight(log, s) {
+  return log.weights ? (log.weights[s] || 0) : log.weight;
+}
+
+// "20×6 · 17.5×8 · 15×10"
+function pairsText(log) {
+  return log.reps.map((r, s) => {
+    const w = setWeight(log, s);
+    return (w > 0 ? w + "×" : "") + (r || 0);
+  }).join(" · ");
+}
+
+// היעד לכל סט: אם הסט היה קל (קושי 7 ומטה) או שהגעת למקסימום החזרות - עולים במשקל,
+// אחרת - אותו משקל וחזרה אחת יותר
+function pyramidTarget(ex, last) {
+  if (!last) return null;
+  const sets = setsOf(ex);
+  const diffs = diffsOf(last, sets);
+  const step = ex.step || 2.5;
+  const out = [];
+  for (let s = 0; s < sets; s++) {
+    const w = setWeight(last, s);
+    const r = last.reps[s] || 0;
+    if (!r) {
+      out.push({ w: w, r: null });
+      continue;
+    }
+    const easy = diffs[s] && diffs[s] <= 7;
+    const top = ex.max && r >= ex.max;
+    if (w > 0 && (easy || top)) out.push({ w: Math.round((w + step) * 100) / 100, r: r, up: true });
+    else out.push({ w: w, r: r + 1 });
+  }
+  return out;
+}
+
+function pyramidText(last, t) {
+  if (!last) {
+    return "🎯 פעם ראשונה: אחרי החימום – סט 1 הכי כבד עם מעט חזרות, ובכל סט הבא פחות משקל ויותר חזרות";
+  }
+  let text = "📋 פעם קודמת (" + last.date + "): " + pairsText(last);
+  if (last.warmup && (last.warmup.w || last.warmup.r)) {
+    text += " <span class='target'>(🔥 " + (last.warmup.w || "-") + "×" + (last.warmup.r || "-") + ")</span>";
+  }
+  if (t) {
+    const goal = t.map(x => (x.w > 0 ? x.w + "×" : "") + (x.r || "?") + (x.up ? "⬆️" : "")).join(" · ");
+    text += "<br><b>🎯 היום: " + goal + "</b>";
+    if (t.some(x => x.up)) text += "<br><span class='target'>⬆️ = עולים במשקל באותו סט</span>";
+  }
+  return text;
+}
+
+// הטבלה: עמודת חימום + עמודה לכל סט. שורות: ק״ג, חזרות, קושי
+function pyramidGrid(i, ex, todayLog, last, t) {
+  const sets = setsOf(ex);
+  const warm = todayLog && todayLog.warmup ? todayLog.warmup : null;
+  const lastWarm = last && last.warmup ? last.warmup : null;
+  const todayDiffs = todayLog ? diffsOf(todayLog, sets) : [];
+
+  let head = `<span></span><span class="pyr-head warm">🔥 חימום</span>`;
+  let wRow = `<span class="pyr-label">ק״ג</span>
+    <input type="number" class="warm" id="ww${i}" value="${warm && warm.w ? warm.w : ""}"
+      placeholder="${ex.warmW || (lastWarm && lastWarm.w) || "חופשי"}">`;
+  let rRow = `<span class="pyr-label">חזרות</span>
+    <input type="number" class="warm" id="wr${i}" value="${warm && warm.r ? warm.r : ""}"
+      placeholder="${ex.warmR || (lastWarm && lastWarm.r) || "-"}">`;
+  let qRow = `<span class="pyr-label">קושי</span><span></span>`;
+
+  for (let s = 0; s < sets; s++) {
+    let w = "";
+    if (todayLog) w = setWeight(todayLog, s) || "";
+    else if (t) w = t[s].w || "";
+    const r = todayLog ? (todayLog.reps[s] || "") : "";
+    const hint = t && t[s].r ? t[s].r : "סט " + (s + 1);
+    head += `<span class="pyr-head">סט ${s + 1}</span>`;
+    wRow += `<input type="number" id="pw${i}-${s}" step="0.25" placeholder="ק״ג" value="${w}">`;
+    rRow += `<input type="number" id="r${i}-${s}" placeholder="${hint}" value="${r}">`;
+    qRow += `<input type="number" id="q${i}-${s}" min="1" max="10" placeholder="1-10" value="${todayDiffs[s] || ""}">`;
+  }
+  return `<div class="pyr-grid" style="grid-template-columns: 46px repeat(${sets + 1}, 1fr)">
+    ${head}${wRow}${rRow}${qRow}</div>`;
 }
 
 // ===== 15. הפעלה כשהאפליקציה נפתחת =====
