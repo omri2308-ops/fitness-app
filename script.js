@@ -155,7 +155,12 @@ function getLogs(name) {
 // הפעם האחרונה שעשית את התרגיל - לפני היום
 function getLastLog(name) {
   const logs = getLogs(name).filter(l => l.date !== todayHe());
-  return logs.length ? logs[logs.length - 1] : null;
+  if (!logs.length) return null;
+  const last = logs[logs.length - 1];
+  if (!last.deload) return last;
+  // אחרי Deload: מצרפים את האימון האחרון שלפניו (סוף הבלוק הקודם)
+  const before = logs.filter(l => !l.deload).pop() || null;
+  return Object.assign({}, last, { before: before });
 }
 
 // מה שכבר נשמר היום (אם יש)
@@ -192,6 +197,15 @@ function nextTarget(ex, last, posToday) {
   const lastDiffs = diffsOf(last, sets);
   const best = Math.max(...lastReps);
 
+  // 📦 אחרי Deload מתחיל בלוק חדש: ממשקל העבודה שהגעת אליו בסוף הבלוק הקודם,
+  // עם מינימום החזרות (בתרגילי "כמה שיותר" - החזרות מאותו אימון)
+  if (last.deload) {
+    const end = last.before || last;
+    const reps = [];
+    for (let s = 0; s < sets; s++) reps.push(ex.min || end.reps[s] || Math.max(...end.reps));
+    return { weight: end.weight, reps: reps, afterDeload: true, from: end };
+  }
+
   // היום התרגיל מגיע מאוחר יותר באימון (3 מקומות ומעלה) - כבר עייפים
   const later = !!(posToday && last.pos && posToday - last.pos >= 3);
   const earlier = !!(posToday && last.pos && last.pos - posToday >= 3);
@@ -227,12 +241,13 @@ function recommendation(ex, last, posToday) {
   const u = ex.unit === "sec" ? " שנ׳" : "";
   const diffs = diffsOf(last, setsOf(ex)).filter(d => d);
 
-  let text = "📋 פעם קודמת (" + last.date +
+  let text = "📋 פעם קודמת (" + last.date + (last.deload ? ", 🔻 Deload" : "") +
              (last.pos ? ", תרגיל #" + last.pos : "") + (last.superset ? " 🔗" : "") + "): " +
              logText(last) + u + (diffs.length ? " · קושי " + diffs.join("/") : "");
   if (last.note) text += "<br>📝 " + last.note;
   text += "<br><b>🎯 היום: " + w + t.reps.join(" / ") + u + "</b>";
   if (t.up) text += " 🔥 עולים במשקל!";
+  if (t.afterDeload) text += "<br>📦 בלוק חדש – מתחילים ממשקל העבודה של סוף הבלוק הקודם (" + t.from.date + ")";
   if (t.later) text += "<br>🕐 היום התרגיל מאוחר יותר באימון (#" + posToday + " במקום #" + last.pos + ") – מספיק לשמור על אותו דבר";
   else if (t.earlier) text += "<br>⚡ היום התרגיל מוקדם יותר באימון – הזדמנות לשבור שיא";
   if (t.same) text += " (היה קשה – חוזרים על אותו דבר)";
@@ -304,7 +319,9 @@ function slotSettings(letter, i) {
   const item = getTodayList(letter)[i];
   const original = exList[item.orig] || {};
   const actual = exList[item.name] || { min: null, max: null, step: 2 };
-  return Object.assign({}, actual, { sets: setsOf(original) });
+  let sets = setsOf(original);
+  if (isDeload(letter)) sets = Math.min(2, sets);   // 🔻 Deload: 2 סטים
+  return Object.assign({}, actual, { sets: sets });
 }
 
 // 🔄 חלופות: התרגילים החלופיים שהוגדרו לתרגיל (alts),
@@ -570,7 +587,7 @@ function renderWorkout(letter) {
   const planned = (getProgram()[letter] || []).reduce((sum, n) => sum + setsOf(getExercises()[n] || {}), 0);
   const summary = document.createElement("div");
   summary.className = "result-box volume-box";
-  summary.innerHTML = (hasStats() ? sessionHtml(letter) : "") +
+  summary.innerHTML = (hasStats() ? sessionHtml(letter) : "") + deloadHtml(letter) +
     `<p>📊 היום: <b>${today.length} תרגילים · ${totalSets} סטים</b>` +
     (totalSets !== planned ? ` <span class="target">(בתוכנית: ${planned})</span>` : "") + "</p>";
   list.appendChild(summary);
@@ -581,7 +598,8 @@ function renderWorkout(letter) {
     const pos = i + 1;                      // המקום של התרגיל באימון של היום
     const last = getLastLog(name);
     const todayLog = getTodayLog(name);    // אם כבר שמרת היום - הנתונים חוזרים לשדות
-    const t = nextTarget(ex, last, pos);    // היעד להיום
+    const deload = isDeload(letter);
+    const t = deload ? deloadTarget(name, ex) : nextTarget(ex, last, pos);    // היעד להיום
     const swapped = name !== item.orig;
     const inSuperset = supersets && (isLinked(letter, i) || (i > 0 && isLinked(letter, i - 1)));
 
@@ -600,7 +618,7 @@ function renderWorkout(letter) {
     }
 
     // שורת הסטים + שורת קושי לכל סט
-    const startW = todayLog ? todayLog.weight : suggestedWeight(ex, last, pos);
+    const startW = todayLog ? todayLog.weight : (deload ? t.weight : suggestedWeight(ex, last, pos));
     // 🔥 סט חימום - שורת טקסט בתחילת התרגיל
     const warmText = warmLine(ex);
 
@@ -649,7 +667,7 @@ function renderWorkout(letter) {
       </div>
       <p class="target">${recordText(name, ex)}</p>
       ${hasStats() && stuckText(name) ? `<p class="stuck">${stuckText(name)}</p>` : ""}
-      <p class="tip">${recommendation(ex, last, pos)}</p>
+      <p class="tip">${deload ? deloadText(ex, t) : recommendation(ex, last, pos)}</p>
       ${stopwatch}
       <div class="sets">${repInputs}</div>
       <div class="sets diffs">${diffInputs}</div>
@@ -759,7 +777,8 @@ function addLog(name, weight, reps, diffs, extra) {
     pos: pos,
     note: extra.note || "",
     superset: !!extra.superset,
-    warmup: extra.warmup || null
+    warmup: extra.warmup || null,
+    deload: !!extra.deload
   };
 
   if (existing) {
@@ -820,11 +839,13 @@ function saveExercise(letter, i) {
     if (w || r) warmup = { w: w, r: r };
   }
 
-  addLog(name, weight, reps, diffs, { note: note, superset: linkedNext || linkedPrev, noRest: linkedNext, warmup: warmup });
+  const deload = isDeload(letter);
+  addLog(name, weight, reps, diffs, { note: note, superset: linkedNext || linkedPrev, noRest: linkedNext, warmup: warmup, deload: deload });
+  if (deload) markDeloadDay();
   if (hasStats()) recordSession(letter);
 
   let text = linkedNext ? "✅ נשמר – ישר לתרגיל הבא 🔗" : "✅ נשמר!";
-  if (before.length && nowBest > oldBest) text += " 🏆 שיא חדש!";
+  if (before.length && nowBest > oldBest && !deload) text += " 🏆 שיא חדש!";
   msg.textContent = text;
 }
 
@@ -912,8 +933,12 @@ function renderHistory() {
   let rows = "";
   let details = "";
 
+  const groups = deloadGroups(data);   // 📦 הבלוקים (נפרדים ע״י אימוני Deload)
+
   names.forEach((name, n) => {
-    const logs = data.logs[name];
+    const allLogs = data.logs[name];
+    let logs = allLogs.filter(l => !l.deload);   // אימוני Deload לא נכנסים לחישובי ההתקדמות
+    if (!logs.length) logs = allLogs;
     const now = logs[logs.length - 1];
     const before = logs.filter(l => l.time && l.time <= twoWeeksAgo).pop() || logs[0];
     const twoWeeks = pct(score(before), score(now));
@@ -934,18 +959,30 @@ function renderHistory() {
       ? maxWeight + " ק״ג"
       : Math.max(...logs.map(l => l.reps.reduce((a, b) => a + b, 0))) + " חזרות";
 
-    // כל שורה מקבלת כפתור מחיקה. החדשה ביותר מופיעה למעלה
-    let logRows = "";
-    logs.forEach((l, index) => {
+    // כל שורה מקבלת כפתור מחיקה. החדשה ביותר מופיעה למעלה.
+    // אחרי ה-Deload הראשון - השורות מחולקות לבלוקים
+    const byBlock = {};
+    allLogs.forEach((l, index) => {
+      const b = groups.length ? blockOf(parseHe(l.date), groups) : 0;
+      if (!byBlock[b]) byBlock[b] = { rows: "", first: l, peak: 0, count: 0 };
+      const blk = byBlock[b];
+      if (!l.deload) { blk.peak = Math.max(blk.peak, l.weight); blk.count++; }
       const d = (l.diffs && l.diffs.some(x => x)) ? l.diffs.join("/") : (l.difficulty || "-");
-      logRows = `<tr>
-        <td>${l.date}</td>
+      blk.rows = `<tr${l.deload ? ' class="deload-row"' : ""}>
+        <td>${l.date}${l.deload ? " 🔻" : ""}</td>
         <td>${l.weight}</td>
         <td>${l.reps.join("/")}${l.warmup ? `<br><small class="target">🔥 ${l.warmup.w}×${l.warmup.r}</small>` : ""}</td>
         <td>${d}</td>
         <td>${l.pos ? "#" + l.pos : "-"}${l.superset ? " 🔗" : ""}</td>
         <td><button class="del" onclick="deleteLog('${name}', ${index})">🗑</button></td>
-      </tr>` + (l.note ? `<tr class="note-row"><td colspan="6">📝 ${l.note}</td></tr>` : "") + logRows;
+      </tr>` + (l.note ? `<tr class="note-row"><td colspan="6">📝 ${l.note}</td></tr>` : "") + blk.rows;
+    });
+    let logRows = "";
+    Object.keys(byBlock).map(Number).sort((a, b) => b - a).forEach(b => {
+      const blk = byBlock[b];
+      const head = b ? `<tr class="block-row"><td colspan="6">📦 בלוק ${b} · מ-${blk.first.date} · ${blk.count} אימונים` +
+        (blk.peak > 0 ? ` · שיא ${blk.peak} ק״ג` : "") + `</td></tr>` : "";
+      logRows += head + blk.rows;
     });
 
     details += `<details data-ex="${n}">
@@ -982,7 +1019,8 @@ function renderHistory() {
     d.addEventListener("toggle", () => {
       if (d.open && !d.dataset.drawn) {
         d.dataset.drawn = "1";
-        drawExerciseChart(d.querySelector("canvas"), data.logs[names[d.dataset.ex]]);
+        const chartLogs = data.logs[names[d.dataset.ex]].filter(l => !l.deload);
+        drawExerciseChart(d.querySelector("canvas"), chartLogs.length ? chartLogs : data.logs[names[d.dataset.ex]]);
       }
     });
   });
@@ -1602,7 +1640,12 @@ function renderDiary() {
   });
 
   const bars = document.getElementById("diaryBars");
-  const target = getTargets();
+  let target = getTargets();
+  // ⌚ קלוריות מהשעון - נוספות ליעד רק אם בחרת בזה
+  const watchK = watchKcal(date);
+  if (target && watchK && userSettings().watchAdd) {
+    target = Object.assign({}, target, { kcal: target.kcal + watchK, c: target.c + watchK / 4 });
+  }
   if (day.cheat) {
     bars.innerHTML = "<div class='result-box'><p>🍔 יום צ׳יט – תהנה! היום לא נספר.</p></div>";
   } else if (!target) {
@@ -1616,6 +1659,8 @@ function renderDiary() {
     </div>`;
   }
   bars.innerHTML += weeklyCaloriesHtml(date, target);
+  if (!day.cheat) bars.innerHTML += watchHtml(date);
+  loadWatch(date);   // בודק בענן אם הגיע אימון חדש מהשעון
 
   // הארוחות
   let html = "";
@@ -2776,7 +2821,7 @@ function sessionHtml(letter) {
 
 // ----- ⚠️ זיהוי תקיעות -----
 function stuckText(name) {
-  const logs = getLogs(name);
+  const logs = getLogs(name).filter(l => !l.deload);
   if (logs.length < 3) return "";
   const last3 = logs.slice(-3);
   const noProgress = score(last3[2]) <= score(last3[0]);
@@ -3058,6 +3103,7 @@ function buildSplit(name) {
     });
     abs.forEach(n => program[w.letter].push(n));
   });
+  if ((loadData().settings || {}).template === "omri") trimLegs(program);
   return program;
 }
 
@@ -3360,6 +3406,7 @@ async function startApp() {
 // מציג את האפליקציה של המשתמש הנוכחי
 function initUserView() {
   ensureGroups();
+  trimOmriB();
   normalizeWarmups();
   ensurePlank();
   cleanDuplicates();
@@ -3480,6 +3527,286 @@ async function adminDelete(id, name) {
   localStorage.removeItem("fitness_" + id);
   localStorage.removeItem("fitness_custom_foods_" + id);
   openAdmin();
+}
+
+// ===== 29. בלוקים ואימון Deload - הורדת עומסים (עומרי) =====
+// בלוק = כל התקופה שבין Deload ל-Deload. אתה מחליט מתי לעשות Deload (שבוע 4, 6 - מתי שבא לך).
+// Deload: אותם תרגילים, 2 סטים, מינימום חזרות, המשקל מהאימון הראשון בבלוק.
+// אחרי ה-Deload מתחיל בלוק חדש: ממשיכים ממשקל ה-Deload עם חזרה אחת יותר.
+function hasDeload() {
+  return userSettings().template === "omri";
+}
+
+function isDeload(letter) {
+  const d = loadData().deloadDay;
+  return !!(d && d.date === todayHe() && d.letters.includes(letter));
+}
+
+function toggleDeload(letter) {
+  const data = loadData();
+  if (!data.deloadDay || data.deloadDay.date !== todayHe()) data.deloadDay = { date: todayHe(), letters: [] };
+  const list = data.deloadDay.letters;
+  if (list.includes(letter)) data.deloadDay.letters = list.filter(x => x !== letter);
+  else list.push(letter);
+  saveData(data);
+  renderWorkout(letter);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function todayDate() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+// ימי ה-Deload, מקובצים: Deload של A ושל B באותו שבוע (עד 10 ימים) = אותו סוף בלוק.
+// נספרים רק ימים שבאמת נשמר בהם תרגיל Deload (אם מחקת אותו מההיסטוריה - הוא לא נספר)
+function deloadGroups(data) {
+  const real = new Set();
+  Object.values(data.logs || {}).forEach(logs => logs.forEach(l => { if (l.deload) real.add(l.date); }));
+  const dates = [...new Set(data.deloads || [])].filter(d => real.has(d)).map(parseHe).sort((a, b) => a - b);
+  const groups = [];
+  dates.forEach(d => {
+    const g = groups[groups.length - 1];
+    if (g && d - g.end <= 10 * DAY_MS) g.end = d;
+    else groups.push({ start: d, end: d });
+  });
+  return groups;
+}
+
+// באיזה בלוק נמצא תאריך מסוים (1 = הבלוק הראשון). אימון Deload שייך לבלוק שהוא מסיים
+function blockOf(date, groups) {
+  return 1 + groups.filter(g => g.end < date).length;
+}
+
+// הבלוק של היום: מספר, מתי התחיל ובאיזה שבוע אנחנו
+function blockInfo() {
+  const data = loadData();
+  const groups = deloadGroups(data);
+  const today = todayDate();
+  let before = groups.filter(g => g.end < today);
+  // היום Deload, וכבר עשית Deload לאימון השני בימים האחרונים - זה עדיין אותו סוף בלוק
+  const last = before[before.length - 1];
+  const deloadToday = Object.keys(getProgram()).some(k => isDeload(k));
+  if (deloadToday && last && today - last.end <= 10 * DAY_MS) before = before.slice(0, -1);
+
+  const startAfter = before.length ? before[before.length - 1].end : null;
+  let first = null;
+  Object.values(data.logs || {}).forEach(logs => logs.forEach(l => {
+    if (l.deload) return;
+    const d = parseHe(l.date);
+    if ((!startAfter || d > startAfter) && (!first || d < first)) first = d;
+  }));
+  const week = first ? Math.floor((today - first) / (7 * DAY_MS)) + 1 : 1;
+  return { num: before.length + 1, week: week, startAfter: startAfter };
+}
+
+// היעד ל-Deload: המשקל מהאימון הראשון בבלוק, מינימום חזרות
+function deloadTarget(name, ex) {
+  const data = loadData();
+  const logs = (data.logs[name] || []).filter(l => !l.deload && l.date !== todayHe());
+  const info = blockInfo();
+  const limit = todayDate() - 8 * 7 * DAY_MS;   // לא לוקחים משקל מלפני יותר מ-8 שבועות
+  const inBlock = logs.filter(l => {
+    const d = parseHe(l.date);
+    return (!info.startAfter || d > info.startAfter) && d >= limit;
+  });
+  const base = inBlock[0] || logs[logs.length - 1] || null;
+
+  let reps = ex.min || null;
+  if (!reps && base) reps = Math.min(...base.reps.filter(r => r > 0));   // "כמה שיותר": הנמוך מהאימון ההוא
+  return {
+    weight: base ? base.weight : (ex.start || ""),
+    reps: Array(setsOf(ex)).fill(reps || "מעט"),
+    base: base
+  };
+}
+
+function deloadText(ex, t) {
+  if (!t.base && !ex.start) return "🔻 <b>Deload:</b> אין עדיין נתונים לתרגיל הזה – משקל קל ומעט חזרות";
+  const w = t.weight > 0 ? t.weight + " ק״ג × " : "";
+  const u = ex.unit === "sec" ? " שנ׳" : "";
+  return `<b>🔻 Deload היום: ${w}${t.reps.join(" / ")}${u}</b>` +
+    (t.base ? `<br><span class="target">המשקל מהאימון הראשון בבלוק (${t.base.date})</span>` : "");
+}
+
+// השורה בראש האימון
+function deloadHtml(letter) {
+  if (!hasDeload()) return "";
+  const b = blockInfo();
+  if (isDeload(letter)) {
+    return `<div class="deload-on">🔻 <b>אימון Deload – סיום בלוק ${b.num}</b><br>
+      2 סטים · מינימום חזרות · המשקל מתחילת הבלוק
+      <button class="swap-btn" onclick="toggleDeload('${letter}')">ביטול</button></div>`;
+  }
+  const week = b.week <= 12 ? ` · שבוע ${b.week}` : "";
+  return `<p class="target">📦 בלוק ${b.num}${week} – Deload מתי שתחליט</p>
+    <button class="swap-btn" onclick="toggleDeload('${letter}')">🔻 להפוך לאימון Deload</button>`;
+}
+
+// רושמים שהיום היה Deload (בשביל הבלוק הבא)
+function markDeloadDay() {
+  const data = loadData();
+  if (!data.deloads) data.deloads = [];
+  if (!data.deloads.includes(todayHe())) data.deloads.push(todayHe());
+  saveData(data);
+}
+
+// ===== 29ב. רגליים אצל עומרי: בלי לאנצים, וסקוואט ותאומים רק פעם אחת =====
+// רץ בכל פתיחה של האפליקציה, על כל האימונים ועל כל התוכניות (פול באדי ופיצול)
+const isLunge = n => /לאנצ|לאצנ|לנאצ|לאנג/.test(n);
+const isSquat = n => /סקוו|סקוט/.test(n);
+const isCalf = n => /תאומים/.test(n);
+
+function trimLegs(program) {
+  if (!program) return false;
+  let changed = false;
+  const seen = { squat: false, calf: false };
+  Object.keys(program).forEach(k => {
+    const before = program[k].length;
+    program[k] = program[k].filter(n => {
+      if (isLunge(n)) return false;
+      if (isSquat(n)) { if (seen.squat) return false; seen.squat = true; }
+      if (isCalf(n)) { if (seen.calf) return false; seen.calf = true; }
+      return true;
+    });
+    if (program[k].length !== before) changed = true;
+  });
+  return changed;
+}
+
+function trimOmriB() {
+  const data = loadData();
+  if ((data.settings || {}).template !== "omri" || !data.program) return;
+  let changed = trimLegs(data.program);
+  Object.values(data.plans || {}).forEach(plan => { if (trimLegs(plan.program)) changed = true; });
+  // סופר-סטים ושינויים של היום - בלי התרגילים שהורדו
+  const kept = new Set(Object.values(data.program).flat());
+  Object.keys(data.links || {}).forEach(k => {
+    const list = data.links[k].filter(n => kept.has(n));
+    if (list.length !== data.links[k].length) { data.links[k] = list; changed = true; }
+  });
+  if (data.session && data.session.lists) {
+    Object.keys(data.session.lists).forEach(k => {
+      const inProgram = new Set(data.program[k] || []);
+      const list = data.session.lists[k].filter(x => inProgram.has(x.orig) || !(isLunge(x.orig) || isSquat(x.orig) || isCalf(x.orig)));
+      if (list.length !== data.session.lists[k].length) { data.session.lists[k] = list; changed = true; }
+    });
+  }
+  if (changed) saveData(data);
+}
+
+// ===== 30. ⌚ שעון אפל - קלוריות מהאימון =====
+// קיצור באייפון שולח לענן בסוף כל אימון בשעון: קלוריות פעילות ומשך האימון.
+// כל משתמש מזוהה בקיצור לפי "קוד שעון" אישי.
+let WATCH = {};       // המשתמש+התאריך -> רשימת אימונים מהשעון
+let WATCH_AT = {};    // מתי בדקנו בפעם האחרונה
+let WATCH_TOKEN = null;
+let watchSetupOpen = false;
+
+function watchList(dateISO) {
+  return WATCH[USER + dateISO] || [];
+}
+
+function watchKcal(dateISO) {
+  return watchList(dateISO).reduce((sum, w) => sum + Number(w.active_kcal || 0), 0);
+}
+
+async function loadWatch(dateISO, force) {
+  const key = USER + dateISO;
+  if (!force && WATCH_AT[key] && Date.now() - WATCH_AT[key] < 60 * 1000) return;   // פעם בדקה מספיק
+  WATCH_AT[key] = Date.now();
+  try {
+    const { data: rows, error } = await sb.from("watch_workouts")
+      .select("id, active_kcal, minutes, created_at").eq("user_id", USER).eq("day", dateISO).order("created_at");
+    if (error) return;
+    const before = JSON.stringify(WATCH[key] || []);
+    WATCH[key] = rows || [];
+    if (JSON.stringify(WATCH[key]) !== before && currentTab === "diary") renderDiary();
+  } catch (e) {}
+}
+
+function watchHtml(date) {
+  const list = watchList(date);
+  const total = watchKcal(date);
+  const s = userSettings();
+  const p = loadData().profile;
+
+  const rows = list.map(w => {
+    const time = new Date(w.created_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+    return `<li>🏋️ ${time} · ${Math.round(w.minutes)} דק׳ · <b>${Math.round(w.active_kcal)} קל׳</b>
+      <button class="del" onclick="deleteWatch(${w.id}, '${date}')">🗑</button></li>`;
+  }).join("");
+
+  const warn = (s.watchAdd && p && Number(p.activity) > 1.2)
+    ? `<p class="deload-hint">⚠️ כדי לא לספור את האימונים פעמיים: בלשונית 🍽️ תזונה שנה את רמת הפעילות ל"יושבני"</p>`
+    : "";
+
+  const mine = USER === MY_ID;
+  return `<div class="result-box watch-box">
+    <p><b>⌚ מהשעון:</b> ${total ? `שרפת באימונים <b>${Math.round(total)} קל׳</b> פעילות` : "אין אימון מהשעון ביום הזה"}</p>
+    ${rows ? `<ul class="watch-list">${rows}</ul>` : ""}
+    <label class="check"><input type="checkbox" ${s.watchAdd ? "checked" : ""} onchange="setWatchAdd(this.checked)">
+      להוסיף את הקלוריות מהשעון ליעד היומי</label>
+    ${warn}
+    ${mine ? `<details ${watchSetupOpen ? "open" : ""} ontoggle="watchSetupOpen = this.open">
+      <summary>🔗 חיבור השעון</summary>
+      <div id="watchSetup">${watchSetupHtml()}</div>
+    </details>` : ""}
+  </div>`;
+}
+
+function watchSetupHtml() {
+  if (!WATCH_TOKEN) {
+    return `<p class="target">הקוד האישי שלך נכנס לקיצור באייפון, ככה האימונים מהשעון מגיעים רק אליך.</p>
+      <button class="swap-btn" onclick="showWatchToken(false)">📟 הצג את הקוד שלי</button>`;
+  }
+  return `<p class="target">הקוד האישי שלך (לא לשתף אותו עם אחרים):</p>
+    <p class="watch-token">${WATCH_TOKEN}</p>
+    <button class="swap-btn" onclick="copyWatchToken()">📋 העתק</button>
+    <button class="swap-btn" onclick="showWatchToken(true)">🔄 קוד חדש</button>
+    <p class="msg" id="watchMsg"></p>`;
+}
+
+async function showWatchToken(fresh) {
+  if (fresh && !confirm("ליצור קוד חדש? הקוד הישן יפסיק לעבוד, ותצטרך להחליף אותו בקיצור באייפון")) return;
+  try {
+    const { data, error } = await sb.rpc("get_watch_token", { p_new: !!fresh });
+    if (error || !data) throw error;
+    WATCH_TOKEN = data;
+  } catch (e) {
+    alert("לא הצלחתי להביא את הקוד. בדוק שיש אינטרנט ושהרצת את קוד ה-SQL של השעון ב-Supabase");
+    return;
+  }
+  const box = document.getElementById("watchSetup");
+  if (box) box.innerHTML = watchSetupHtml();
+}
+
+async function copyWatchToken() {
+  const msg = document.getElementById("watchMsg");
+  try {
+    await navigator.clipboard.writeText(WATCH_TOKEN);
+    if (msg) msg.textContent = "✅ הועתק";
+  } catch (e) {
+    if (msg) msg.textContent = "לחץ לחיצה ארוכה על הקוד כדי להעתיק";
+  }
+}
+
+function setWatchAdd(on) {
+  const data = loadData();
+  if (!data.settings) data.settings = {};
+  data.settings.watchAdd = on;
+  saveData(data);
+  renderDiary();
+}
+
+async function deleteWatch(id, date) {
+  if (!confirm("למחוק את האימון הזה מהשעון?")) return;
+  try {
+    await sb.from("watch_workouts").delete().eq("id", id);
+  } catch (e) {}
+  loadWatch(date, true);
 }
 
 // ===== 15. הפעלה כשהאפליקציה נפתחת =====

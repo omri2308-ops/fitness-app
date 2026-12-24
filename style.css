@@ -844,3 +844,43 @@ textarea:focus { outline: none; border-color: #f2dec3; }
 .ex-edit-grid label { margin: 0; font-size: 12px; }
 .ex-edit-grid input { margin: 4px 0 0; padding: 10px; background: #252932; }
 .ex-edit button { margin-top: 8px; }
+
+/* ===== Deload ===== */
+.deload-on {
+  background: #f2dec3;
+  color: #0f1115;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 6px 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.deload-on .swap-btn { margin-right: 6px; }
+.deload-hint { color: #f2dec3; font-weight: 700; margin: 6px 0; }
+
+/* 📦 בלוקים בהיסטוריה */
+.block-row td {
+  background: rgba(242, 222, 195, 0.15);
+  color: #f2dec3;
+  font-weight: 600;
+  text-align: right;
+}
+.deload-row td { opacity: 0.75; }
+
+/* ⌚ שעון אפל */
+.watch-box p { margin: 4px 0; }
+.watch-list { list-style: none; padding: 0; margin: 6px 0; }
+.watch-list li { display: flex; align-items: center; gap: 6px; padding: 4px 0; }
+.watch-list .del { margin-inline-start: auto; }
+.watch-token {
+  font-family: monospace;
+  font-size: 15px;
+  direction: ltr;
+  text-align: center;
+  user-select: all;
+  -webkit-user-select: all;
+  word-break: break-all;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  padding: 8px;
+}

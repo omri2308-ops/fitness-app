@@ -2,7 +2,7 @@
 // כשיש אינטרנט - טוענים את הגרסה החדשה ושומרים עותק.
 // כשאין (או שהקליטה איטית מ-4 שניות) - משתמשים בעותק השמור.
 // הבקשות לענן (Supabase) לא עוברות פה - הן תמיד ישירות לשרת.
-const CACHE = "fitness-app-v6";
+const CACHE = "fitness-app-v9";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
